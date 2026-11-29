@@ -1,0 +1,2688 @@
+import React from 'react';
+import * as MaterialUI from '@mui/material';
+import { attendanceFirebaseApi as api } from '../../services/attendanceFirebaseService';
+import '../scorecards/legacyGlobals.jsx';
+if (typeof window !== 'undefined') {
+  window.React = React;
+  window.MaterialUI = MaterialUI;
+}
+
+// AIMS Biometric Attendance Client - Full React Component
+var { useState, useEffect, useRef, useMemo } = React;
+var { 
+    Box, Typography, Button, IconButton, TextField, Select, MenuItem, FormControl, 
+    InputLabel, Chip, Dialog, DialogTitle, DialogContent, DialogActions, CircularProgress, 
+    Tabs, Tab, Paper, Table, TableHead, TableBody, TableRow, TableCell, TablePagination, 
+    Switch, FormControlLabel, Tooltip, Alert, LinearProgress, Grid, Divider, Badge
+} = MaterialUI;
+
+window.Attendance = function Attendance() {
+    // --- Navigation Sub-Tabs ---
+    const [subTab, setSubTab] = useState(0); // 0: Overview, 1: Attendance Sheet, 2: Logs, 3: Users, 4: Cloud Sync, 5: Backups & Settings
+    
+    // --- Global State ---
+    const [loading, setLoading] = useState(false);
+    const [statusData, setStatusData] = useState(null);
+    const [stats, setStats] = useState(null);
+    const [departments, setDepartments] = useState([]);
+    const [syncingDevice, setSyncingDevice] = useState(false);
+    const [syncingCloud, setSyncingCloud] = useState(false);
+    const [pullingCloud, setPullingCloud] = useState(false);
+    const [pullingLifetime, setPullingLifetime] = useState(false);
+    const [alertMsg, setAlertMsg] = useState(null); // { type: 'success'|'error'|'info', text: '' }
+
+    // --- Modals ---
+    const [scanModalOpen, setScanModalOpen] = useState(false);
+    const [ipModalOpen, setIpModalOpen] = useState(false);
+    const [printModalOpen, setPrintModalOpen] = useState(false);
+    const [copyModalOpen, setCopyModalOpen] = useState(false);
+    const [copyTargetDept, setCopyTargetDept] = useState('All');
+    const [copyFilterStatus, setCopyFilterStatus] = useState('All'); // 'All', 'Present', 'Absent'
+    const [copyIncludeNumbers, setCopyIncludeNumbers] = useState(true);
+    const [copyUppercase, setCopyUppercase] = useState(true);
+    const [customIp, setCustomIp] = useState('192.168.1.201');
+    const [scanningNetwork, setScanningNetwork] = useState(false);
+    const [discoveredDevices, setDiscoveredDevices] = useState([]);
+
+    // --- Sub-Tab 1: Attendance Sheet State ---
+    const todayStr = new Date().toISOString().split('T')[0];
+    const [sheetDate, setSheetDate] = useState(todayStr);
+    const [sheetDept, setSheetDept] = useState(() => {
+        return (window.AIMSState && window.AIMSState.getSelectedClass()) || 'All';
+    });
+    const [excludeGeneral, setExcludeGeneral] = useState(true);
+    const [sheetData, setSheetData] = useState(null);
+    const [sheetLoading, setSheetLoading] = useState(false);
+    const [sheetSearch, setSheetSearch] = useState('');
+    const [sheetStatusFilter, setSheetStatusFilter] = useState('All'); // 'All', 'Present', 'Absent'
+    const [sheetViewMode, setSheetViewMode] = useState('sheet'); // 'sheet' | 'exam_absent'
+    const [examAbsenceData, setExamAbsenceData] = useState(null);
+    const [examAbsenceLoading, setExamAbsenceLoading] = useState(false);
+    const [printExamAbsenceOpen, setPrintExamAbsenceOpen] = useState(false);
+
+    useEffect(() => {
+        const handler = (e) => {
+            if (e.detail && e.detail.className) {
+                setSheetDept(e.detail.className);
+            }
+        };
+        window.addEventListener('aims:class-changed', handler);
+        return () => window.removeEventListener('aims:class-changed', handler);
+    }, []);
+
+    // --- Sub-Tab 2: Punch Logs State ---
+    const [logs, setLogs] = useState([]);
+    const [logsTotal, setLogsTotal] = useState(0);
+    const [logsPage, setLogsPage] = useState(0);
+    const [logsPerPage, setLogsPerPage] = useState(50);
+    const [logsDateFrom, setLogsDateFrom] = useState(todayStr);
+    const [logsDateTo, setLogsDateTo] = useState(todayStr);
+    const [logsDept, setLogsDept] = useState('');
+    const [logsSearch, setLogsSearch] = useState('');
+    const [logsLoading, setLogsLoading] = useState(false);
+
+    // --- Sub-Tab 3: Enrolled Users State ---
+    const [users, setUsers] = useState([]);
+    const [usersTotal, setUsersTotal] = useState(0);
+    const [usersPage, setUsersPage] = useState(0);
+    const [usersPerPage, setUsersPerPage] = useState(50);
+    const [usersSearch, setUsersSearch] = useState('');
+    const [usersDept, setUsersDept] = useState('');
+    const [usersPrivilege, setUsersPrivilege] = useState('');
+    const [usersLoading, setUsersLoading] = useState(false);
+
+    // --- Sub-Tab 4: Cloud Sync & Backups ---
+    const [cloudStatus, setCloudStatus] = useState(null);
+    const [backups, setBackups] = useState([]);
+    const [syncHistory, setSyncHistory] = useState([]);
+
+    // --- Initial Load ---
+    const fetchGlobalData = async () => {
+        try {
+            const [stRes, statsRes, deptRes, cloudRes] = await Promise.all([
+                api.getAttendanceStatus(),
+                api.getAttendanceStats(),
+                api.getAttendanceDepartments(),
+                api.getAttendanceCloudStatus()
+            ]);
+            if (stRes.success) {
+                setStatusData(stRes);
+                if (stRes.current_ip) setCustomIp(stRes.current_ip);
+            }
+            if (statsRes.success) setStats(statsRes.stats);
+            if (deptRes.success) setDepartments(deptRes.departments || []);
+            if (cloudRes.success) setCloudStatus(cloudRes);
+        } catch (e) {
+            console.error('Error fetching attendance overview:', e);
+        }
+    };
+
+    useEffect(() => {
+        fetchGlobalData();
+        const interval = setInterval(fetchGlobalData, 15000);
+        return () => clearInterval(interval);
+    }, []);
+
+    // --- Fetch Attendance Sheet ---
+    const fetchSheet = async () => {
+        setSheetLoading(true);
+        try {
+            const depts = (sheetDept && sheetDept !== 'All') ? [sheetDept] : [];
+            const res = await api.getAttendanceSheet(sheetDate, depts, excludeGeneral);
+            if (res.success) {
+                setSheetData(res);
+            }
+        } catch (e) {
+            console.error('Error loading attendance sheet:', e);
+        } finally {
+            setSheetLoading(false);
+        }
+    };
+
+    // --- Fetch Exam Absentees (Present on Biometric, Missing Exam Score) ---
+    const fetchExamAbsentees = async () => {
+        setExamAbsenceLoading(true);
+        try {
+            const depts = (sheetDept && sheetDept !== 'All') ? [sheetDept] : [];
+            const res = await api.getAttendanceExamAbsentees(sheetDate, depts);
+            if (res.success) {
+                setExamAbsenceData(res);
+            }
+        } catch (e) {
+            console.error('Error loading exam absentees:', e);
+        } finally {
+            setExamAbsenceLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (subTab === 1) {
+            if (sheetViewMode === 'exam_absent') {
+                fetchExamAbsentees();
+            } else {
+                fetchSheet();
+            }
+        } else if (subTab === 0) {
+            fetchSheet();
+        }
+    }, [sheetDate, sheetDept, excludeGeneral, subTab, sheetViewMode]);
+
+    // --- Fetch Logs ---
+    const fetchLogs = async () => {
+        setLogsLoading(true);
+        try {
+            const res = await api.getAttendanceLogs({
+                date_from: logsDateFrom,
+                date_to: logsDateTo,
+                department: logsDept,
+                search: logsSearch,
+                page: logsPage + 1,
+                per_page: logsPerPage
+            });
+            if (res.success) {
+                setLogs(res.logs || []);
+                setLogsTotal(res.total || 0);
+            }
+        } catch (e) {
+            console.error('Error fetching logs:', e);
+        } finally {
+            setLogsLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (subTab === 2) {
+            fetchLogs();
+        }
+    }, [subTab, logsPage, logsPerPage, logsDateFrom, logsDateTo, logsDept]);
+
+    // --- Fetch Users ---
+    const fetchUsers = async () => {
+        setUsersLoading(true);
+        try {
+            const res = await api.getAttendanceUsers({
+                search: usersSearch,
+                department: usersDept,
+                privilege: usersPrivilege || undefined,
+                page: usersPage + 1,
+                per_page: usersPerPage
+            });
+            if (res.success) {
+                setUsers(res.users || []);
+                setUsersTotal(res.total || 0);
+            }
+        } catch (e) {
+            console.error('Error fetching users:', e);
+        } finally {
+            setUsersLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        if (subTab === 3) {
+            fetchUsers();
+        }
+    }, [subTab, usersPage, usersPerPage, usersDept, usersPrivilege]);
+
+    // --- Fetch Backups & History ---
+    const fetchBackupsAndHistory = async () => {
+        try {
+            const [bRes, hRes, cRes] = await Promise.all([
+                api.getAttendanceBackups(),
+                api.getAttendanceSyncHistory(),
+                api.getAttendanceCloudStatus()
+            ]);
+            if (bRes.success) setBackups(bRes.backups || []);
+            if (hRes.success) setSyncHistory(hRes.history || []);
+            if (cRes.success) setCloudStatus(cRes);
+        } catch (e) {
+            console.error('Error fetching backups/history:', e);
+        }
+    };
+
+    useEffect(() => {
+        if (subTab === 4 || subTab === 5) {
+            fetchBackupsAndHistory();
+        }
+    }, [subTab]);
+
+    // --- Actions ---
+    const handleSyncDevice = async () => {
+        setSyncingDevice(true);
+        setAlertMsg(null);
+        try {
+            const res = await api.syncAttendanceDevice();
+            if (res.success) {
+                setAlertMsg({ type: 'success', text: res.message });
+                fetchGlobalData();
+                fetchSheet();
+            } else {
+                setAlertMsg({ type: 'error', text: res.error || 'Sync failed.' });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Error connecting to device: ' + e.toString() });
+        } finally {
+            setSyncingDevice(false);
+        }
+    };
+
+    const handleSyncCloud = async () => {
+        setSyncingCloud(true);
+        setAlertMsg(null);
+        try {
+            const res = await api.triggerAttendanceCloudSync();
+            if (res.success) {
+                setAlertMsg({ type: 'success', text: res.message });
+                fetchGlobalData();
+            } else {
+                setAlertMsg({ type: 'error', text: res.message || 'Cloud sync failed.' });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Cloud sync error: ' + e.toString() });
+        } finally {
+            setSyncingCloud(false);
+        }
+    };
+
+    const handleLifetimeSync = async () => {
+        if (!window.confirm('Start full lifetime cloud sync? This will push all 31,000+ historical logs to Firebase in the background.')) return;
+        try {
+            const res = await api.startAttendanceLifetimeCloudSync();
+            setAlertMsg({ type: 'info', text: res.message });
+            fetchBackupsAndHistory();
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Lifetime sync error: ' + e.toString() });
+        }
+    };
+
+    const handlePullCloud = async () => {
+        setPullingCloud(true);
+        setAlertMsg(null);
+        try {
+            const res = await api.pullAttendanceFromCloud();
+            if (res.success) {
+                setAlertMsg({ type: 'success', text: res.message || 'Successfully synced latest data from Cloud.' });
+                fetchGlobalData();
+                fetchSheet();
+                if (subTab === 2) fetchLogs();
+                if (subTab === 3) fetchUsers();
+            } else {
+                setAlertMsg({ type: 'error', text: res.error || 'Failed to load data from Cloud.' });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Cloud load error: ' + e.toString() });
+        } finally {
+            setPullingCloud(false);
+        }
+    };
+
+    const handlePullLifetimeCloud = async () => {
+        if (!window.confirm('Download full lifetime attendance archive (all months, 31,500+ logs) from Firebase Cloud to local database? This runs safely in the background.')) return;
+        setPullingLifetime(true);
+        try {
+            const res = await api.pullAttendanceLifetimeFromCloud();
+            setAlertMsg({ type: 'info', text: res.message || 'Lifetime cloud download started in background.' });
+            setTimeout(() => {
+                fetchGlobalData();
+                fetchSheet();
+                if (subTab === 2) fetchLogs();
+                if (subTab === 3) fetchUsers();
+            }, 3000);
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Lifetime cloud pull error: ' + e.toString() });
+        } finally {
+            setPullingLifetime(false);
+        }
+    };
+
+    // --- Copy Names as Text Helpers ---
+    const copyToClipboard = (text, successMsg = 'Copied to clipboard!') => {
+        if (!text) {
+            setAlertMsg({ type: 'info', text: 'Nothing to copy.' });
+            return;
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => {
+                setAlertMsg({ type: 'success', text: successMsg });
+            }).catch(() => {
+                fallbackCopy(text, successMsg);
+            });
+        } else {
+            fallbackCopy(text, successMsg);
+        }
+    };
+
+    const fallbackCopy = (text, successMsg) => {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.left = '-9999px';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+            document.execCommand('copy');
+            setAlertMsg({ type: 'success', text: successMsg });
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Failed to copy text: ' + e.toString() });
+        }
+        document.body.removeChild(textarea);
+    };
+
+    const formatStudentListText = (studentList, options = {}) => {
+        if (!studentList || studentList.length === 0) return '';
+        const { uppercase = true, numbered = true } = options;
+        return studentList.map((st, idx) => {
+            let name = (st.name || st.display_name || st.user_name || '').trim();
+            if (uppercase) name = name.toUpperCase();
+            if (numbered) return `${idx + 1}. ${name}`;
+            return name;
+        }).join('\n');
+    };
+
+    const handleQuickCopyClass = (c, filter = 'All') => {
+        let list = [];
+        let label = '';
+        if (filter === 'Present') {
+            list = c.present_students || (c.all_students || []).filter(s => s.status === 'Present' || s.is_present === 1);
+            label = `${c.name || c.department} Present (${list.length})`;
+        } else if (filter === 'Absent') {
+            list = c.absent_students || (c.all_students || []).filter(s => s.status === 'Absent' || s.is_present === 0);
+            label = `${c.name || c.department} Absent (${list.length})`;
+        } else {
+            list = c.all_students || [];
+            label = `${c.name || c.department} All (${list.length})`;
+        }
+        if (!list || list.length === 0) {
+            setAlertMsg({ type: 'info', text: `No ${filter !== 'All' ? filter.toLowerCase() : ''} students found in ${c.name || c.department} to copy.` });
+            return;
+        }
+        const text = formatStudentListText(list, { uppercase: true, numbered: true });
+        copyToClipboard(text, `Copied ${list.length} names (${label}) as text!`);
+    };
+
+    const handleCopyCurrentSheet = (filter = null) => {
+        const f = filter || sheetStatusFilter;
+        let rows = filteredSheetRows;
+        if (filter && filter !== 'All') {
+            rows = (sheetData?.attendance || []).filter(r => (filter === 'Present' ? (r.status === 'Present' || r.is_present === 1) : (r.status === 'Absent' || r.is_present === 0)));
+        }
+        if (!rows || rows.length === 0) {
+            setAlertMsg({ type: 'info', text: 'No student names in current selection to copy.' });
+            return;
+        }
+        const text = formatStudentListText(rows, { uppercase: true, numbered: true });
+        const label = `${sheetDept === 'All' ? 'All Classes' : sheetDept} ${f !== 'All' ? f : ''} (${rows.length})`;
+        copyToClipboard(text, `Copied ${rows.length} student names (${label.trim()}) as text!`);
+    };
+
+    const handleScanNetwork = async () => {
+        setScanningNetwork(true);
+        setDiscoveredDevices([]);
+        try {
+            const res = await api.scanAttendanceDevice();
+            if (res.success) {
+                setDiscoveredDevices(res.discovered_devices || []);
+                setAlertMsg({ type: 'success', text: res.message });
+                fetchGlobalData();
+            } else {
+                setAlertMsg({ type: 'error', text: res.message });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Scan error: ' + e.toString() });
+        } finally {
+            setScanningNetwork(false);
+        }
+    };
+
+    const handleSetIp = async () => {
+        if (!customIp.trim()) return;
+        setLoading(true);
+        try {
+            const res = await api.setAttendanceDeviceIp(customIp.trim());
+            if (res.success) {
+                setAlertMsg({ type: 'success', text: res.message });
+                setIpModalOpen(false);
+                fetchGlobalData();
+            } else {
+                setAlertMsg({ type: 'error', text: res.error || 'Failed to connect to IP.' });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Error: ' + e.toString() });
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleSyncProfiles = async () => {
+        setLoading(true);
+        try {
+            const res = await api.syncAttendanceEmployees();
+            if (res.success) {
+                setAlertMsg({ type: 'success', text: res.message });
+                fetchGlobalData();
+                fetchUsers();
+            } else {
+                setAlertMsg({ type: 'error', text: res.error || 'Profile sync failed.' });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Error: ' + e.toString() });
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleImportOldData = async () => {
+        if (!window.confirm('Import historical SmartOffice logs from SmartOffice.mdb?')) return;
+        setLoading(true);
+        try {
+            const res = await api.importAttendanceOldData();
+            if (res.success) {
+                setAlertMsg({ type: 'success', text: res.message });
+                fetchGlobalData();
+                fetchSheet();
+            } else {
+                setAlertMsg({ type: 'error', text: res.error || 'Import failed.' });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Error: ' + e.toString() });
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleCreateBackup = async () => {
+        setLoading(true);
+        try {
+            const res = await api.createAttendanceBackup();
+            if (res.success) {
+                setAlertMsg({ type: 'success', text: res.message });
+                fetchBackupsAndHistory();
+            } else {
+                setAlertMsg({ type: 'error', text: res.error || 'Backup creation failed.' });
+            }
+        } catch (e) {
+            setAlertMsg({ type: 'error', text: 'Error: ' + e.toString() });
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const isOnline = statusData?.connected;
+    const activeIp = statusData?.current_ip || '192.168.1.201';
+    const activePort = statusData?.current_port || 4370;
+
+    // Filtered Sheet Rows
+    const filteredSheetRows = useMemo(() => {
+        if (!sheetData) return [];
+        let rows = sheetData.attendance;
+        if (!rows && sheetData.classes) {
+            rows = [];
+            sheetData.classes.forEach(c => {
+                if (c.all_students) rows.push(...c.all_students);
+            });
+        }
+        if (!rows || !Array.isArray(rows)) return [];
+        return rows.filter(row => {
+            const status = row.status || (row.is_present === 1 ? 'Present' : 'Absent');
+            if (sheetStatusFilter === 'Present' && status !== 'Present') return false;
+            if (sheetStatusFilter === 'Absent' && status !== 'Absent') return false;
+            if (sheetSearch) {
+                const q = sheetSearch.toLowerCase();
+                const nameMatch = (row.name || row.display_name || '').toLowerCase().includes(q);
+                const enrollMatch = (row.enroll_number || '').toLowerCase().includes(q);
+                if (!nameMatch && !enrollMatch) return false;
+            }
+            return true;
+        });
+    }, [sheetData, sheetStatusFilter, sheetSearch]);
+
+    // Filtered Exam Absentees (Present in Biometric, Missing Score in Exam)
+    const filteredExamAbsentees = useMemo(() => {
+        if (!examAbsenceData || !examAbsenceData.absentees) return [];
+        return examAbsenceData.absentees.filter(row => {
+            if (sheetSearch) {
+                const q = sheetSearch.toLowerCase();
+                const nameMatch = (row.name || '').toLowerCase().includes(q);
+                const enrollMatch = (row.enroll_number || '').toLowerCase().includes(q);
+                const deptMatch = (row.department || '').toLowerCase().includes(q);
+                if (!nameMatch && !enrollMatch && !deptMatch) return false;
+            }
+            return true;
+        });
+    }, [examAbsenceData, sheetSearch]);
+
+    // Copy Text Preview Data
+    const previewStudents = useMemo(() => {
+        if (!sheetData) return [];
+        let list = [];
+        if (copyTargetDept === 'All') {
+            list = sheetData.attendance || [];
+            if (!list.length && sheetData.classes) {
+                list = [];
+                sheetData.classes.forEach(c => {
+                    if (c.all_students) list.push(...c.all_students);
+                });
+            }
+        } else {
+            const c = (sheetData.classes || []).find(cls => cls.department === copyTargetDept);
+            if (c) {
+                list = c.all_students || [];
+            } else {
+                list = (sheetData.attendance || []).filter(s => s.department === copyTargetDept);
+            }
+        }
+
+        if (copyFilterStatus === 'Present') {
+            list = list.filter(s => s.status === 'Present' || s.is_present === 1);
+        } else if (copyFilterStatus === 'Absent') {
+            list = list.filter(s => s.status === 'Absent' || s.is_present === 0);
+        }
+        return list;
+    }, [sheetData, copyTargetDept, copyFilterStatus]);
+
+    const generatedCopyText = useMemo(() => {
+        return formatStudentListText(previewStudents, {
+            uppercase: copyUppercase,
+            numbered: copyIncludeNumbers
+        });
+    }, [previewStudents, copyUppercase, copyIncludeNumbers]);
+
+    return (
+        <Box sx={{ width: '100%', pb: 6 }}>
+            {/* --- Top Header Action Bar --- */}
+            <Box sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 2,
+                p: 2.5,
+                mb: 3,
+                bgcolor: '#ffffff',
+                borderRadius: '12px',
+                border: '1px solid rgba(0,0,0,0.08)',
+                boxShadow: '0 2px 8px rgba(0,0,0,0.02)'
+            }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                    {/* Device Status Pill */}
+                    <Box 
+                        onClick={() => setScanModalOpen(true)}
+                        sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 1,
+                            px: 1.5,
+                            py: 0.7,
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            bgcolor: isOnline ? '#ecfdf5' : '#eff6ff',
+                            border: `1px solid ${isOnline ? '#a7f3d0' : '#bfdbfe'}`,
+                            transition: 'all 0.15s ease',
+                            '&:hover': { opacity: 0.9 }
+                        }}
+                        title={isOnline ? "Physical Biometric Machine Connected" : "Remote Device Mode (Loading via Cloud Database)"}
+                    >
+                        <Box sx={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            bgcolor: isOnline ? '#10b981' : '#3b82f6',
+                            boxShadow: isOnline ? '0 0 8px #10b981' : '0 0 8px #3b82f6'
+                        }} />
+                        <Typography sx={{ fontSize: 13, fontWeight: 700, color: isOnline ? '#065f46' : '#1e40af', fontFamily: "'JetBrains Mono', monospace" }}>
+                            {isOnline ? `${activeIp}:${activePort}` : 'Remote Mode (Cloud)'}
+                        </Typography>
+                        <Chip 
+                            label={isOnline ? 'Online' : 'Cloud Fallback'} 
+                            size="small" 
+                            sx={{ 
+                                height: 20, 
+                                fontSize: 11, 
+                                fontWeight: 700,
+                                bgcolor: isOnline ? '#d1fae5' : '#dbeafe',
+                                color: isOnline ? '#047857' : '#1d4ed8'
+                            }} 
+                        />
+                    </Box>
+
+                    {/* Cloud Sync Status Pill */}
+                    <Box 
+                        onClick={handlePullCloud}
+                        sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 1,
+                            px: 1.5,
+                            py: 0.7,
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                            bgcolor: '#f0f9ff',
+                            border: '1px solid #bae6fd',
+                            transition: 'all 0.15s ease',
+                            '&:hover': { opacity: 0.9 }
+                        }}
+                        title="Click to pull latest attendance from Firebase Cloud Database"
+                    >
+                        <span className="material-symbols-rounded" style={{ fontSize: 16, color: '#0284c7' }}>cloud_done</span>
+                        <Typography sx={{ fontSize: 13, fontWeight: 700, color: '#0369a1' }}>
+                            Firebase Cloud: {cloudStatus?.connected !== false ? 'Live' : 'Ready'}
+                        </Typography>
+                    </Box>
+                </Box>
+
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+                    <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
+                        onClick={() => setPrintModalOpen(true)}
+                        sx={{ 
+                            borderColor: 'rgba(0,0,0,0.15)', 
+                            color: '#1a1714',
+                            '&:hover': { bgcolor: '#f4f2ee', borderColor: 'rgba(0,0,0,0.25)' }
+                        }}
+                    >
+                        Print Sheet
+                    </Button>
+                    <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>radar</span>}
+                        onClick={() => setScanModalOpen(true)}
+                        sx={{ 
+                            borderColor: 'rgba(0,0,0,0.15)', 
+                            color: '#1a1714',
+                            '&:hover': { bgcolor: '#f4f2ee', borderColor: 'rgba(0,0,0,0.25)' }
+                        }}
+                    >
+                        Scan IP
+                    </Button>
+                    <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={pullingCloud ? <CircularProgress size={16} color="inherit" /> : <span className="material-symbols-rounded" style={{ fontSize: 18, color: '#0284c7' }}>cloud_download</span>}
+                        onClick={handlePullCloud}
+                        disabled={pullingCloud}
+                        sx={{ 
+                            borderColor: '#bae6fd', 
+                            color: '#0369a1',
+                            bgcolor: '#f0f9ff',
+                            fontWeight: 700,
+                            '&:hover': { bgcolor: '#e0f2fe', borderColor: '#7dd3fc' }
+                        }}
+                    >
+                        {pullingCloud ? 'Pulling...' : 'Pull from Cloud'}
+                    </Button>
+                    <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={syncingDevice ? <CircularProgress size={16} color="inherit" /> : <span className="material-symbols-rounded" style={{ fontSize: 18 }}>sync</span>}
+                        onClick={handleSyncDevice}
+                        disabled={syncingDevice}
+                        sx={{
+                            bgcolor: isOnline ? '#059669' : '#2563eb',
+                            color: '#ffffff',
+                            fontWeight: 700,
+                            '&:hover': { bgcolor: isOnline ? '#047857' : '#1d4ed8' }
+                        }}
+                    >
+                        {syncingDevice ? 'Syncing...' : (isOnline ? 'Sync Device' : 'Sync (Cloud Mode)')}
+                    </Button>
+                </Box>
+            </Box>
+
+            {/* Remote / Offline Mode Alert Banner */}
+            {!isOnline && (
+                <Alert 
+                    severity="info" 
+                    icon={<span className="material-symbols-rounded" style={{ color: '#2563eb', fontSize: 22 }}>cloud_sync</span>}
+                    action={
+                        <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                            <Button 
+                                variant="outlined" 
+                                color="primary" 
+                                size="small" 
+                                onClick={handlePullCloud} 
+                                disabled={pullingCloud}
+                                sx={{ fontWeight: 700, bgcolor: '#ffffff' }}
+                            >
+                                {pullingCloud ? 'Pulling...' : 'Pull Latest from Cloud'}
+                            </Button>
+                            <Button 
+                                color="inherit" 
+                                size="small" 
+                                onClick={() => setScanModalOpen(true)} 
+                                sx={{ fontWeight: 700 }}
+                            >
+                                Scan Network
+                            </Button>
+                        </Box>
+                    }
+                    sx={{ mb: 3, borderRadius: '10px', bgcolor: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe' }}
+                >
+                    <strong>Remote Device Mode Active:</strong> Physical biometric machine ({activeIp}:{activePort}) is not reachable on this local network. Attendance data, user profiles, and daily sheets are safely loaded from <strong>Firebase Realtime Cloud Database</strong>.
+                </Alert>
+            )}
+
+            {/* Notification Alert Message */}
+            {alertMsg && (
+                <Alert 
+                    severity={alertMsg.type === 'error' ? 'error' : alertMsg.type === 'info' ? 'info' : 'success'} 
+                    onClose={() => setAlertMsg(null)}
+                    sx={{ mb: 3, borderRadius: '8px' }}
+                >
+                    {alertMsg.text}
+                </Alert>
+            )}
+
+            {/* --- Navigation Tabs --- */}
+            <Paper sx={{ mb: 3, borderRadius: '10px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                <Tabs 
+                    value={subTab} 
+                    onChange={(e, val) => setSubTab(val)}
+                    variant="scrollable"
+                    scrollButtons="auto"
+                    sx={{
+                        bgcolor: '#ffffff',
+                        borderBottom: '1px solid rgba(0,0,0,0.06)',
+                        '& .MuiTab-root': {
+                            minHeight: 48,
+                            textTransform: 'none',
+                            fontWeight: 700,
+                            fontSize: 14,
+                            color: '#6b6356',
+                            '&.Mui-selected': { color: '#059669' }
+                        },
+                        '& .MuiTabs-indicator': { backgroundColor: '#059669', height: 3 }
+                    }}
+                >
+                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>dashboard</span>} iconPosition="start" label="Overview" />
+                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>fact_check</span>} iconPosition="start" label="Attendance Sheet" />
+                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>format_list_bulleted</span>} iconPosition="start" label="Punch Logs" />
+                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>groups</span>} iconPosition="start" label="Enrolled Users" />
+                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>cloud_done</span>} iconPosition="start" label="Cloud Sync" />
+                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>backup</span>} iconPosition="start" label="Backups & Audit" />
+                </Tabs>
+            </Paper>
+
+            {/* TAB 0: OVERVIEW */}
+            {subTab === 0 && (
+                <Box>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
+                        <Box sx={{ p: 2.5, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                                <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                    Today's Punches
+                                </Typography>
+                                <Box sx={{ width: 34, height: 34, borderRadius: '8px', bgcolor: '#ecfdf5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669' }}>
+                                    <span className="material-symbols-rounded" style={{ fontSize: 20 }}>touch_app</span>
+                                </Box>
+                            </Box>
+                            <Typography sx={{ fontSize: 28, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
+                                {stats ? stats.today_punches.toLocaleString() : '...'}
+                            </Typography>
+                            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
+                                Date: {stats?.today_date || todayStr}
+                            </Typography>
+                        </Box>
+
+                        <Box sx={{ p: 2.5, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                                <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                    Present Today
+                                </Typography>
+                                <Box sx={{ width: 34, height: 34, borderRadius: '8px', bgcolor: '#f0f9ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0284c7' }}>
+                                    <span className="material-symbols-rounded" style={{ fontSize: 20 }}>person_check</span>
+                                </Box>
+                            </Box>
+                            <Typography sx={{ fontSize: 28, fontWeight: 800, color: '#0369a1', lineHeight: 1.1 }}>
+                                {stats ? stats.today_present.toLocaleString() : '...'}
+                            </Typography>
+                            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
+                                Active distinct students & staff
+                            </Typography>
+                        </Box>
+
+                        <Box sx={{ p: 2.5, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                                <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                    Total Students
+                                </Typography>
+                                <Box sx={{ width: 34, height: 34, borderRadius: '8px', bgcolor: '#fdf4ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#a855f7' }}>
+                                    <span className="material-symbols-rounded" style={{ fontSize: 20 }}>badge</span>
+                                </Box>
+                            </Box>
+                            <Typography sx={{ fontSize: 28, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
+                                {stats ? stats.total_users.toLocaleString() : '...'}
+                            </Typography>
+                            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
+                                Active across all classes
+                            </Typography>
+                        </Box>
+
+                        <Box sx={{ p: 2.5, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                                <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                    Total Logs
+                                </Typography>
+                                <Box sx={{ width: 34, height: 34, borderRadius: '8px', bgcolor: '#fffbeb', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#d97706' }}>
+                                    <span className="material-symbols-rounded" style={{ fontSize: 20 }}>storage</span>
+                                </Box>
+                            </Box>
+                            <Typography sx={{ fontSize: 28, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
+                                {stats ? stats.total_logs.toLocaleString() : '...'}
+                            </Typography>
+                            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
+                                SQLite local archive
+                            </Typography>
+                        </Box>
+                    </Box>
+
+                    {/* Department / Batch Attendance Grid */}
+                    <Box sx={{ p: 3, mb: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                            <Typography sx={{ fontSize: 16, fontWeight: 800, color: '#1a1714' }}>
+                                Batch-wise Attendance Today
+                            </Typography>
+                            <Button size="small" onClick={() => setSubTab(1)} sx={{ fontWeight: 700, color: '#059669' }}>
+                                View Detailed Sheet →
+                            </Button>
+                        </Box>
+
+                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)' }, gap: 2 }}>
+                            {(departments || []).filter(d => d.department !== 'General').map(d => {
+                                const rate = d.total_users > 0 ? Math.round((d.present_today / d.total_users) * 100) : 0;
+                                return (
+                                    <Box 
+                                        key={d.department}
+                                        onClick={() => { setSheetDept(d.department); setSubTab(1); }}
+                                        sx={{
+                                            p: 2,
+                                            borderRadius: '10px',
+                                            bgcolor: '#faf9f6',
+                                            border: '1px solid rgba(0,0,0,0.06)',
+                                            cursor: 'pointer',
+                                            transition: 'all 0.15s ease',
+                                            '&:hover': { bgcolor: '#ffffff', borderColor: '#059669', transform: 'translateY(-2px)' }
+                                        }}
+                                    >
+                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                                            <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714' }}>
+                                                {d.department}
+                                            </Typography>
+                                            <Chip 
+                                                label={`${rate}%`} 
+                                                size="small" 
+                                                sx={{ 
+                                                    height: 20, 
+                                                    fontSize: 10, 
+                                                    fontWeight: 800,
+                                                    bgcolor: rate > 60 ? '#ecfdf5' : '#fef2f2',
+                                                    color: rate > 60 ? '#059669' : '#dc2626'
+                                                }} 
+                                            />
+                                        </Box>
+                                        <Typography sx={{ fontSize: 20, fontWeight: 800, color: '#059669' }}>
+                                            {d.present_today} <span style={{ fontSize: 13, fontWeight: 500, color: '#6b6356' }}>/ {d.total_users}</span>
+                                        </Typography>
+                                        <LinearProgress 
+                                            variant="determinate" 
+                                            value={rate} 
+                                            sx={{ 
+                                                mt: 1, 
+                                                height: 4, 
+                                                borderRadius: 2,
+                                                bgcolor: 'rgba(0,0,0,0.06)',
+                                                '& .MuiLinearProgress-bar': { bgcolor: rate > 60 ? '#059669' : '#f59e0b' }
+                                            }} 
+                                        />
+                                    </Box>
+                                );
+                            })}
+                        </Box>
+                    </Box>
+
+                    {/* Live Stream & Quick Actions Two-Column Layout */}
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' }, gap: 3 }}>
+                        <Box sx={{ p: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                    <span className="material-symbols-rounded" style={{ fontSize: 20, color: '#059669' }}>schedule</span>
+                                    <Typography sx={{ fontSize: 16, fontWeight: 800, color: '#1a1714' }}>
+                                        Live Punch Feed
+                                    </Typography>
+                                </Box>
+                                <Button size="small" onClick={() => setSubTab(2)} sx={{ fontWeight: 700 }}>
+                                    View All Logs ({stats?.total_logs || 0}) →
+                                </Button>
+                            </Box>
+
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                                {(!stats?.recent_punches || stats.recent_punches.length === 0) ? (
+                                    <Typography sx={{ py: 3, textAlign: 'center', color: 'text.secondary', fontSize: 13 }}>
+                                        No punch logs recorded for today yet.
+                                    </Typography>
+                                ) : (
+                                    stats.recent_punches.slice(0, 10).map((p, idx) => (
+                                        <Box 
+                                            key={p.id || idx}
+                                            sx={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'space-between',
+                                                p: 1.5,
+                                                borderRadius: '8px',
+                                                bgcolor: '#faf9f6',
+                                                border: '1px solid rgba(0,0,0,0.05)'
+                                            }}
+                                        >
+                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                                                <Box sx={{
+                                                    width: 36,
+                                                    height: 36,
+                                                    borderRadius: '50%',
+                                                    bgcolor: '#e0f2fe',
+                                                    color: '#0369a1',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    fontWeight: 800,
+                                                    fontSize: 13
+                                                }}>
+                                                    {(p.user_name || 'U').charAt(0).toUpperCase()}
+                                                </Box>
+                                                <Box>
+                                                    <Typography sx={{ fontSize: 14, fontWeight: 700, color: '#1a1714' }}>
+                                                        {p.user_name || `Enroll #${p.enroll_number}`}
+                                                    </Typography>
+                                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.2 }}>
+                                                        <Chip label={p.department || 'General'} size="small" sx={{ height: 18, fontSize: 10, fontWeight: 700 }} />
+                                                        <Typography sx={{ fontSize: 11, color: 'text.secondary', fontFamily: "'JetBrains Mono', monospace" }}>
+                                                            ID: {p.enroll_number}
+                                                        </Typography>
+                                                    </Box>
+                                                </Box>
+                                            </Box>
+                                            <Box sx={{ textAlign: 'right' }}>
+                                                <Typography sx={{ fontSize: 13, fontWeight: 700, color: '#059669', fontFamily: "'JetBrains Mono', monospace" }}>
+                                                    {p.time}
+                                                </Typography>
+                                                <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
+                                                    {p.date}
+                                                </Typography>
+                                            </Box>
+                                        </Box>
+                                    ))
+                                )}
+                            </Box>
+                        </Box>
+
+                        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+                            <Box sx={{ p: 2.5, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                                <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714', mb: 2 }}>
+                                    Hardware Details
+                                </Typography>
+                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, fontSize: 13 }}>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                                        <Typography sx={{ color: 'text.secondary', fontSize: 13 }}>Model:</Typography>
+                                        <Typography sx={{ fontWeight: 700, fontSize: 13 }}>{statusData?.device?.model || 'ZKTeco x2008'}</Typography>
+                                    </Box>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                                        <Typography sx={{ color: 'text.secondary', fontSize: 13 }}>Serial Number:</Typography>
+                                        <Typography sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{statusData?.device?.serial_number || 'JNP2240400084'}</Typography>
+                                    </Box>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                                        <Typography sx={{ color: 'text.secondary', fontSize: 13 }}>Firmware:</Typography>
+                                        <Typography sx={{ fontWeight: 600, fontSize: 12 }}>{statusData?.device?.firmware_version || 'Ver 6.60'}</Typography>
+                                    </Box>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                                        <Typography sx={{ color: 'text.secondary', fontSize: 13 }}>Device Time:</Typography>
+                                        <Typography sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{statusData?.device?.device_time || '...'}</Typography>
+                                    </Box>
+                                </Box>
+                                <Divider sx={{ my: 2 }} />
+                                <Box sx={{ display: 'flex', gap: 1 }}>
+                                    <Button fullWidth size="small" variant="outlined" onClick={() => setIpModalOpen(true)}>
+                                        Change IP
+                                    </Button>
+                                    <Button fullWidth size="small" variant="outlined" onClick={handleScanNetwork} disabled={scanningNetwork}>
+                                        {scanningNetwork ? 'Scanning...' : 'Re-Scan'}
+                                    </Button>
+                                </Box>
+                            </Box>
+
+                            <Box sx={{ p: 2.5, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                                <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714', mb: 2 }}>
+                                    Integrations & Maintenance
+                                </Typography>
+                                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                                    <Button 
+                                        fullWidth 
+                                        variant="outlined" 
+                                        size="small"
+                                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>sync_alt</span>}
+                                        onClick={handleSyncProfiles}
+                                        disabled={loading}
+                                        sx={{ justifyContent: 'flex-start', py: 1 }}
+                                    >
+                                        Sync SmartOffice Profiles
+                                    </Button>
+                                    <Button 
+                                        fullWidth 
+                                        variant="outlined" 
+                                        size="small"
+                                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>history</span>}
+                                        onClick={handleImportOldData}
+                                        disabled={loading}
+                                        sx={{ justifyContent: 'flex-start', py: 1 }}
+                                    >
+                                        Import SmartOffice MDB History
+                                    </Button>
+                                    <Button 
+                                        fullWidth 
+                                        variant="outlined" 
+                                        size="small"
+                                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>save</span>}
+                                        onClick={handleCreateBackup}
+                                        disabled={loading}
+                                        sx={{ justifyContent: 'flex-start', py: 1 }}
+                                    >
+                                        Create Backup Snapshot
+                                    </Button>
+                                </Box>
+                            </Box>
+                        </Box>
+                    </Box>
+                </Box>
+            )}
+
+            {/* TAB 1: ATTENDANCE SHEET */}
+            {subTab === 1 && (
+                <Box>
+                    {/* Mode Selector Header */}
+                    <Box sx={{ 
+                        p: 1.5, 
+                        mb: 2.5, 
+                        bgcolor: '#ffffff', 
+                        borderRadius: '12px', 
+                        border: '1px solid rgba(0,0,0,0.08)',
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 1.5
+                    }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            <Button
+                                variant={sheetViewMode === 'sheet' ? 'contained' : 'outlined'}
+                                size="small"
+                                onClick={() => setSheetViewMode('sheet')}
+                                startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>fact_check</span>}
+                                sx={{
+                                    borderRadius: '8px',
+                                    fontWeight: 700,
+                                    textTransform: 'none',
+                                    bgcolor: sheetViewMode === 'sheet' ? '#059669' : 'transparent',
+                                    borderColor: sheetViewMode === 'sheet' ? '#059669' : 'rgba(0,0,0,0.15)',
+                                    color: sheetViewMode === 'sheet' ? '#ffffff' : 'text.primary',
+                                    '&:hover': { bgcolor: sheetViewMode === 'sheet' ? '#047857' : 'rgba(0,0,0,0.04)' }
+                                }}
+                            >
+                                Standard Attendance Sheet
+                            </Button>
+                            <Button
+                                variant={sheetViewMode === 'exam_absent' ? 'contained' : 'outlined'}
+                                size="small"
+                                onClick={() => setSheetViewMode('exam_absent')}
+                                startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>assignment_late</span>}
+                                sx={{
+                                    borderRadius: '8px',
+                                    fontWeight: 700,
+                                    textTransform: 'none',
+                                    bgcolor: sheetViewMode === 'exam_absent' ? '#d97706' : 'transparent',
+                                    borderColor: sheetViewMode === 'exam_absent' ? '#d97706' : 'rgba(0,0,0,0.15)',
+                                    color: sheetViewMode === 'exam_absent' ? '#ffffff' : 'text.primary',
+                                    '&:hover': { bgcolor: sheetViewMode === 'exam_absent' ? '#b45309' : 'rgba(0,0,0,0.04)' }
+                                }}
+                            >
+                                Exam Absence List (Biometric Present, Missing Score)
+                                {examAbsenceData && examAbsenceData.total_exam_absent > 0 && (
+                                    <Chip 
+                                        label={examAbsenceData.total_exam_absent} 
+                                        size="small" 
+                                        sx={{ 
+                                            ml: 1, 
+                                            height: 18, 
+                                            fontSize: 10, 
+                                            fontWeight: 800, 
+                                            bgcolor: sheetViewMode === 'exam_absent' ? '#ffffff' : '#fef3c7',
+                                            color: sheetViewMode === 'exam_absent' ? '#b45309' : '#92400e'
+                                        }} 
+                                    />
+                                )}
+                            </Button>
+                        </Box>
+                        <Typography sx={{ fontSize: 12, color: 'text.secondary', fontWeight: 600 }}>
+                            {sheetViewMode === 'exam_absent' ? 'Cross-verifying biometric check-ins with exam score entries' : 'Daily biometric presence records'}
+                        </Typography>
+                    </Box>
+
+                    {/* Filter Controls Bar */}
+                    <Box sx={{ 
+                        p: 2.5, 
+                        mb: 3, 
+                        bgcolor: '#ffffff', 
+                        borderRadius: '12px', 
+                        border: '1px solid rgba(0,0,0,0.08)',
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 2
+                    }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                            <TextField
+                                label="Date"
+                                type="date"
+                                size="small"
+                                value={sheetDate}
+                                onChange={e => setSheetDate(e.target.value)}
+                                InputLabelProps={{ shrink: true }}
+                                sx={{ width: 170 }}
+                            />
+                            <Button 
+                                size="small" 
+                                variant={sheetDate === todayStr ? "contained" : "outlined"}
+                                onClick={() => setSheetDate(todayStr)}
+                                sx={{ height: 40, bgcolor: sheetDate === todayStr ? (sheetViewMode === 'exam_absent' ? '#d97706' : '#059669') : 'transparent' }}
+                            >
+                                Today
+                            </Button>
+
+                            <FormControl size="small" sx={{ minWidth: 150 }}>
+                                <InputLabel>Batch / Class</InputLabel>
+                                <Select
+                                    value={sheetDept}
+                                    label="Batch / Class"
+                                    onChange={e => {
+                                        const val = e.target.value;
+                                        setSheetDept(val);
+                                        if (window.AIMSState && val && val !== 'All') {
+                                            window.AIMSState.setSelectedClass(val);
+                                        }
+                                    }}
+                                >
+                                    <MenuItem value="All">All Batches</MenuItem>
+                                    {(departments || []).map(d => (
+                                        <MenuItem key={d.department} value={d.department}>{d.department}</MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+
+                            <TextField
+                                placeholder="Search student or ID..."
+                                size="small"
+                                value={sheetSearch}
+                                onChange={e => setSheetSearch(e.target.value)}
+                                sx={{ width: 220 }}
+                            />
+
+                            {sheetViewMode === 'sheet' && (
+                                <FormControlLabel
+                                    control={
+                                        <Switch 
+                                            checked={excludeGeneral} 
+                                            onChange={e => setExcludeGeneral(e.target.checked)} 
+                                            color="primary" 
+                                        />
+                                    }
+                                    label={<Typography sx={{ fontSize: 13, fontWeight: 600 }}>Exclude Staff/General</Typography>}
+                                />
+                            )}
+                        </Box>
+
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                            {sheetViewMode === 'sheet' ? (
+                                <>
+                                    <Chip 
+                                        label="All" 
+                                        clickable 
+                                        color={sheetStatusFilter === 'All' ? 'primary' : 'default'} 
+                                        onClick={() => setSheetStatusFilter('All')} 
+                                    />
+                                    <Chip 
+                                        label="Present" 
+                                        clickable 
+                                        color={sheetStatusFilter === 'Present' ? 'success' : 'default'} 
+                                        onClick={() => setSheetStatusFilter('Present')} 
+                                    />
+                                    <Chip 
+                                        label="Absent" 
+                                        clickable 
+                                        color={sheetStatusFilter === 'Absent' ? 'error' : 'default'} 
+                                        onClick={() => setSheetStatusFilter('Absent')} 
+                                    />
+                                    <Button
+                                        variant="outlined"
+                                        size="small"
+                                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18, color: '#0284c7' }}>content_copy</span>}
+                                        onClick={() => {
+                                            setCopyTargetDept(sheetDept);
+                                            setCopyFilterStatus(sheetStatusFilter);
+                                            setCopyModalOpen(true);
+                                        }}
+                                        sx={{ 
+                                            borderColor: '#bae6fd', 
+                                            color: '#0369a1',
+                                            bgcolor: '#f0f9ff',
+                                            fontWeight: 700,
+                                            ml: 0.5,
+                                            '&:hover': { bgcolor: '#e0f2fe', borderColor: '#7dd3fc' }
+                                        }}
+                                    >
+                                        Copy as Text
+                                    </Button>
+                                    <Button
+                                        variant="contained"
+                                        size="small"
+                                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
+                                        onClick={() => setPrintModalOpen(true)}
+                                        sx={{ bgcolor: '#059669', ml: 0.5, '&:hover': { bgcolor: '#047857' } }}
+                                    >
+                                        Print Sheet
+                                    </Button>
+                                </>
+                            ) : (
+                                <>
+                                    <Button
+                                        variant="outlined"
+                                        size="small"
+                                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>refresh</span>}
+                                        onClick={fetchExamAbsentees}
+                                        disabled={examAbsenceLoading}
+                                    >
+                                        Refresh
+                                    </Button>
+                                    <Button
+                                        variant="contained"
+                                        size="small"
+                                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
+                                        onClick={() => setPrintExamAbsenceOpen(true)}
+                                        sx={{ bgcolor: '#d97706', ml: 1, '&:hover': { bgcolor: '#b45309' } }}
+                                    >
+                                        Print Exam Absence List
+                                    </Button>
+                                </>
+                            )}
+                        </Box>
+                    </Box>
+
+                    {/* VIEW MODE 1: STANDARD ATTENDANCE SHEET */}
+                    {sheetViewMode === 'sheet' && (
+                        <>
+                            {sheetData && (
+                                <Box sx={{ 
+                                    p: 2, 
+                                    mb: 3, 
+                                    bgcolor: '#ffffff', 
+                                    borderRadius: '10px', 
+                                    border: '1px solid rgba(0,0,0,0.08)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-around',
+                                    flexWrap: 'wrap',
+                                    gap: 2
+                                }}>
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
+                                            Total Students
+                                        </Typography>
+                                        <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#1a1714' }}>
+                                            {sheetData.total_students || 0}
+                                        </Typography>
+                                    </Box>
+                                    <Divider orientation="vertical" flexItem />
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
+                                            Present
+                                        </Typography>
+                                        <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#059669' }}>
+                                            {sheetData.total_present || 0}
+                                        </Typography>
+                                    </Box>
+                                    <Divider orientation="vertical" flexItem />
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>
+                                            Absent
+                                        </Typography>
+                                        <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#dc2626' }}>
+                                            {sheetData.total_absent || 0}
+                                        </Typography>
+                                    </Box>
+                                    <Divider orientation="vertical" flexItem />
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
+                                            Attendance Rate
+                                        </Typography>
+                                        <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#0284c7' }}>
+                                            {sheetData.total_students > 0 ? Math.round((sheetData.total_present / sheetData.total_students) * 100) : 0}%
+                                        </Typography>
+                                    </Box>
+                                </Box>
+                            )}
+
+                            {/* PER-CLASS ATTENDANCE & QUICK COPY SECTION */}
+                            {sheetData?.classes && sheetData.classes.length > 0 && (
+                                <Box sx={{ p: 2.5, mb: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                            <span className="material-symbols-rounded" style={{ fontSize: 20, color: '#059669' }}>groups</span>
+                                            <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714' }}>
+                                                Class-wise Attendance & Copy as Text
+                                            </Typography>
+                                        </Box>
+                                        <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
+                                            Click <strong>All / Present / Absent</strong> to copy numbered names (e.g. <code>1. IHJAS AHAMMED</code>)
+                                        </Typography>
+                                    </Box>
+
+                                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 2 }}>
+                                        {sheetData.classes.map(c => {
+                                            const presentCount = c.present_count || 0;
+                                            const totalCount = c.total || 0;
+                                            const absentCount = c.absent_count || Math.max(0, totalCount - presentCount);
+                                            const rate = totalCount > 0 ? Math.round((presentCount / totalCount) * 100) : 0;
+                                            const isSelected = sheetDept === c.department;
+
+                                            return (
+                                                <Box 
+                                                    key={c.department}
+                                                    sx={{ 
+                                                        p: 2, 
+                                                        borderRadius: '10px', 
+                                                        bgcolor: isSelected ? '#f0fdf4' : '#faf9f6', 
+                                                        border: `1px solid ${isSelected ? '#86efac' : 'rgba(0,0,0,0.06)'}`,
+                                                        display: 'flex',
+                                                        flexDirection: 'column',
+                                                        justifyContent: 'space-between',
+                                                        gap: 1.5,
+                                                        transition: 'all 0.15s ease'
+                                                    }}
+                                                >
+                                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                                                        <Box>
+                                                            <Typography 
+                                                                onClick={() => setSheetDept(c.department)}
+                                                                sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714', cursor: 'pointer', '&:hover': { color: '#059669' } }}
+                                                                title="Click to filter sheet by this class"
+                                                            >
+                                                                {c.name || `Class ${c.department}`}
+                                                            </Typography>
+                                                            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.2 }}>
+                                                                <strong>{presentCount}</strong> / {totalCount} Present ({rate}%)
+                                                            </Typography>
+                                                        </Box>
+                                                        <Chip 
+                                                            label={`${rate}%`} 
+                                                            size="small" 
+                                                            sx={{ 
+                                                                height: 20, 
+                                                                fontSize: 10, 
+                                                                fontWeight: 800, 
+                                                                bgcolor: rate >= 60 ? '#d1fae5' : '#fee2e2', 
+                                                                color: rate >= 60 ? '#047857' : '#b91c1c' 
+                                                            }} 
+                                                        />
+                                                    </Box>
+
+                                                    {/* Quick Copy Buttons for this Class */}
+                                                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                                                        <Tooltip title={`Copy all ${totalCount} names in ${c.department} as 1. NAME \\n 2. NAME`}>
+                                                            <Button
+                                                                size="small"
+                                                                variant="outlined"
+                                                                onClick={() => handleQuickCopyClass(c, 'All')}
+                                                                startIcon={<span className="material-symbols-rounded" style={{ fontSize: 14 }}>content_copy</span>}
+                                                                sx={{ 
+                                                                    fontSize: 11, 
+                                                                    py: 0.3, 
+                                                                    px: 1, 
+                                                                    height: 26, 
+                                                                    minWidth: 0,
+                                                                    borderColor: 'rgba(0,0,0,0.15)',
+                                                                    color: '#334155',
+                                                                    bgcolor: '#ffffff',
+                                                                    '&:hover': { bgcolor: '#f1f5f9' }
+                                                                }}
+                                                            >
+                                                                All ({totalCount})
+                                                            </Button>
+                                                        </Tooltip>
+                                                        <Tooltip title={`Copy ${presentCount} present student names in ${c.department}`}>
+                                                            <Button
+                                                                size="small"
+                                                                variant="outlined"
+                                                                onClick={() => handleQuickCopyClass(c, 'Present')}
+                                                                startIcon={<span className="material-symbols-rounded" style={{ fontSize: 14, color: '#059669' }}>check</span>}
+                                                                sx={{ 
+                                                                    fontSize: 11, 
+                                                                    py: 0.3, 
+                                                                    px: 1, 
+                                                                    height: 26, 
+                                                                    minWidth: 0,
+                                                                    borderColor: '#a7f3d0',
+                                                                    color: '#065f46',
+                                                                    bgcolor: '#ecfdf5',
+                                                                    '&:hover': { bgcolor: '#d1fae5' }
+                                                                }}
+                                                            >
+                                                                Present ({presentCount})
+                                                            </Button>
+                                                        </Tooltip>
+                                                        <Tooltip title={`Copy ${absentCount} absent student names in ${c.department}`}>
+                                                            <Button
+                                                                size="small"
+                                                                variant="outlined"
+                                                                onClick={() => handleQuickCopyClass(c, 'Absent')}
+                                                                startIcon={<span className="material-symbols-rounded" style={{ fontSize: 14, color: '#dc2626' }}>close</span>}
+                                                                sx={{ 
+                                                                    fontSize: 11, 
+                                                                    py: 0.3, 
+                                                                    px: 1, 
+                                                                    height: 26, 
+                                                                    minWidth: 0,
+                                                                    borderColor: '#fecaca',
+                                                                    color: '#991b1b',
+                                                                    bgcolor: '#fef2f2',
+                                                                    '&:hover': { bgcolor: '#fee2e2' }
+                                                                }}
+                                                            >
+                                                                Absent ({absentCount})
+                                                            </Button>
+                                                        </Tooltip>
+                                                    </Box>
+                                                </Box>
+                                            );
+                                        })}
+                                    </Box>
+                                </Box>
+                            )}
+
+                            <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                                {sheetLoading ? (
+                                    <Box sx={{ p: 5, textAlign: 'center' }}>
+                                        <CircularProgress size={32} sx={{ color: '#059669' }} />
+                                        <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Loading class attendance records...</Typography>
+                                    </Box>
+                                ) : (
+                                    <Table size="small">
+                                        <TableHead sx={{ bgcolor: '#faf9f6' }}>
+                                            <TableRow>
+                                                <TableCell sx={{ fontWeight: 800, width: 60 }}>Sl No</TableCell>
+                                                <TableCell sx={{ fontWeight: 800, width: 100 }}>Enroll #</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Student / Staff Name</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Batch / Dept</TableCell>
+                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Status</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>First IN</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Last OUT</TableCell>
+                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Punches</TableCell>
+                                            </TableRow>
+                                        </TableHead>
+                                        <TableBody>
+                                            {filteredSheetRows.length === 0 ? (
+                                                <TableRow>
+                                                    <TableCell colSpan={8} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
+                                                        No attendance records found for this date/batch selection.
+                                                    </TableCell>
+                                                </TableRow>
+                                            ) : (
+                                                filteredSheetRows.map((r, idx) => {
+                                                    const isPresent = r.status === 'Present';
+                                                    return (
+                                                        <TableRow 
+                                                            key={r.enroll_number || idx}
+                                                            sx={{ 
+                                                                '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' },
+                                                                bgcolor: isPresent ? 'transparent' : 'rgba(239, 68, 68, 0.03)'
+                                                            }}
+                                                        >
+                                                            <TableCell sx={{ color: 'text.secondary', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
+                                                                {idx + 1}
+                                                            </TableCell>
+                                                            <TableCell sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>
+                                                                {r.enroll_number}
+                                                            </TableCell>
+                                                            <TableCell sx={{ fontWeight: 700, fontSize: 14, color: '#1a1714' }}>
+                                                                {r.name}
+                                                            </TableCell>
+                                                            <TableCell>
+                                                                <Chip label={r.department || 'General'} size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700 }} />
+                                                            </TableCell>
+                                                            <TableCell sx={{ textAlign: 'center' }}>
+                                                                <Chip 
+                                                                    label={r.status} 
+                                                                    size="small"
+                                                                    sx={{
+                                                                        height: 22,
+                                                                        fontWeight: 800,
+                                                                        fontSize: 11,
+                                                                        bgcolor: isPresent ? '#ecfdf5' : '#fef2f2',
+                                                                        color: isPresent ? '#047857' : '#b91c1c',
+                                                                        border: `1px solid ${isPresent ? '#a7f3d0' : '#fecaca'}`
+                                                                    }}
+                                                                />
+                                                            </TableCell>
+                                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, color: isPresent ? '#059669' : 'text.disabled' }}>
+                                                                {r.first_in || '—'}
+                                                            </TableCell>
+                                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, color: isPresent ? '#0369a1' : 'text.disabled' }}>
+                                                                {r.last_out || '—'}
+                                                            </TableCell>
+                                                            <TableCell sx={{ textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
+                                                                {r.punch_count > 0 ? r.punch_count : 0}
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    );
+                                                })
+                                            )}
+                                        </TableBody>
+                                    </Table>
+                                )}
+                            </Paper>
+                        </>
+                    )}
+
+                    {/* VIEW MODE 2: EXAM ABSENCE LIST (PRESENT ON BIOMETRIC, MISSING EXAM SCORE) */}
+                    {sheetViewMode === 'exam_absent' && (
+                        <>
+                            {/* Summary & Logic Alert */}
+                            <Alert severity="warning" sx={{ mb: 3, borderRadius: '10px', fontSize: 13, '& .MuiAlert-message': { width: '100%' } }}>
+                                <Typography sx={{ fontSize: 13.5, fontWeight: 700, mb: 0.5 }}>
+                                    Exam Absence & Discrepancy Verification
+                                </Typography>
+                                <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                                    Lists students who physically checked in via biometric attendance on <strong>{sheetDate}</strong>, but have <strong>no exam score entered</strong> (or marked absent/blank) in the score records. Dropped students (not present in biometric database) are automatically ignored.
+                                </Typography>
+                            </Alert>
+
+                            {examAbsenceData && (
+                                <Box sx={{ 
+                                    p: 2, 
+                                    mb: 3, 
+                                    bgcolor: '#ffffff', 
+                                    borderRadius: '10px', 
+                                    border: '1px solid rgba(0,0,0,0.08)',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-around',
+                                    flexWrap: 'wrap',
+                                    gap: 2
+                                }}>
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
+                                            Biometric Present
+                                        </Typography>
+                                        <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#059669' }}>
+                                            {examAbsenceData.total_biometric_present || 0}
+                                        </Typography>
+                                    </Box>
+                                    <Divider orientation="vertical" flexItem />
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#0284c7', textTransform: 'uppercase' }}>
+                                            Scores Recorded
+                                        </Typography>
+                                        <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#0284c7' }}>
+                                            {examAbsenceData.total_with_score || 0}
+                                        </Typography>
+                                    </Box>
+                                    <Divider orientation="vertical" flexItem />
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>
+                                            Exam Absentees / Missing
+                                        </Typography>
+                                        <Typography sx={{ fontSize: 22, fontWeight: 800, color: '#dc2626' }}>
+                                            {examAbsenceData.total_exam_absent || 0}
+                                        </Typography>
+                                    </Box>
+                                    <Divider orientation="vertical" flexItem />
+                                    <Box sx={{ textAlign: 'center' }}>
+                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
+                                            Detected Exams
+                                        </Typography>
+                                        <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center', mt: 0.5, flexWrap: 'wrap' }}>
+                                            {(examAbsenceData.daily_exams || []).length === 0 ? (
+                                                <Typography sx={{ fontSize: 12, color: 'text.secondary', fontStyle: 'italic' }}>No exams found for this date</Typography>
+                                            ) : (
+                                                (examAbsenceData.daily_exams || []).map(ex => (
+                                                    <Chip key={ex} label={ex} size="small" sx={{ height: 20, fontSize: 10, fontWeight: 700, bgcolor: '#f1f5f9' }} />
+                                                ))
+                                            )}
+                                        </Box>
+                                    </Box>
+                                </Box>
+                            )}
+
+                            <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                                {examAbsenceLoading ? (
+                                    <Box sx={{ p: 5, textAlign: 'center' }}>
+                                        <CircularProgress size={32} sx={{ color: '#d97706' }} />
+                                        <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Comparing biometric check-ins with exam score databases...</Typography>
+                                    </Box>
+                                ) : (
+                                    <Table size="small">
+                                        <TableHead sx={{ bgcolor: '#faf9f6' }}>
+                                            <TableRow>
+                                                <TableCell sx={{ fontWeight: 800, width: 50 }}>#</TableCell>
+                                                <TableCell sx={{ fontWeight: 800, width: 90 }}>Enroll #</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Student Name</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Batch</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Biometric In Time</TableCell>
+                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Punches</TableCell>
+                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Exam Status</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Discrepancy Details</TableCell>
+                                            </TableRow>
+                                        </TableHead>
+                                        <TableBody>
+                                            {filteredExamAbsentees.length === 0 ? (
+                                                <TableRow>
+                                                    <TableCell colSpan={8} sx={{ textAlign: 'center', py: 5 }}>
+                                                        <span className="material-symbols-rounded" style={{ fontSize: 36, color: '#059669', display: 'block', margin: '0 auto 8px' }}>check_circle</span>
+                                                        <Typography sx={{ fontWeight: 700, fontSize: 14, color: '#1a1714' }}>
+                                                            No Exam Absentees Detected
+                                                        </Typography>
+                                                        <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
+                                                            All students present on the biometric device have valid exam scores entered for this date.
+                                                        </Typography>
+                                                    </TableCell>
+                                                </TableRow>
+                                            ) : (
+                                                filteredExamAbsentees.map((r, idx) => (
+                                                    <TableRow 
+                                                        key={r.enroll_number || idx}
+                                                        sx={{ 
+                                                            '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' },
+                                                            bgcolor: 'rgba(245, 158, 11, 0.03)'
+                                                        }}
+                                                    >
+                                                        <TableCell sx={{ color: 'text.secondary', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
+                                                            {idx + 1}
+                                                        </TableCell>
+                                                        <TableCell sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>
+                                                            {r.enroll_number}
+                                                        </TableCell>
+                                                        <TableCell sx={{ fontWeight: 700, fontSize: 13.5, color: '#1a1714' }}>
+                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
+                                                                <span>{r.name}</span>
+                                                                {r.subjects && (
+                                                                    <Chip 
+                                                                        label={r.subjects} 
+                                                                        size="small" 
+                                                                        sx={{ height: 18, fontSize: 9.5, fontWeight: 700, bgcolor: 'rgba(99, 102, 241, 0.1)', color: '#4338ca', border: '1px solid rgba(99, 102, 241, 0.2)' }} 
+                                                                    />
+                                                                )}
+                                                            </Box>
+                                                        </TableCell>
+                                                        <TableCell>
+                                                            <Chip label={r.department || 'General'} size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700 }} />
+                                                        </TableCell>
+                                                        <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, color: '#059669' }}>
+                                                            {r.first_in || '—'}
+                                                        </TableCell>
+                                                        <TableCell sx={{ textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
+                                                            {r.punch_count || 1}
+                                                        </TableCell>
+                                                        <TableCell sx={{ textAlign: 'center' }}>
+                                                            <Chip 
+                                                                label={r.exam_status || 'Absent in Exam'} 
+                                                                size="small"
+                                                                sx={{
+                                                                    height: 22,
+                                                                    fontWeight: 800,
+                                                                    fontSize: 10.5,
+                                                                    bgcolor: '#fef2f2',
+                                                                    color: '#b91c1c',
+                                                                    border: '1px solid #fecaca'
+                                                                }}
+                                                            />
+                                                        </TableCell>
+                                                        <TableCell sx={{ fontSize: 12.5, color: '#475569' }}>
+                                                            {r.reason}
+                                                        </TableCell>
+                                                    </TableRow>
+                                                ))
+                                            )}
+                                        </TableBody>
+                                    </Table>
+                                )}
+                            </Paper>
+                        </>
+                    )}
+                </Box>
+            )}
+
+            {/* TAB 2: PUNCH LOGS */}
+            {subTab === 2 && (
+                <Box>
+                    <Box sx={{ 
+                        p: 2.5, 
+                        mb: 3, 
+                        bgcolor: '#ffffff', 
+                        borderRadius: '12px', 
+                        border: '1px solid rgba(0,0,0,0.08)',
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 2
+                    }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                            <TextField
+                                label="From Date"
+                                type="date"
+                                size="small"
+                                value={logsDateFrom}
+                                onChange={e => { setLogsDateFrom(e.target.value); setLogsPage(0); }}
+                                InputLabelProps={{ shrink: true }}
+                                sx={{ width: 155 }}
+                            />
+                            <TextField
+                                label="To Date"
+                                type="date"
+                                size="small"
+                                value={logsDateTo}
+                                onChange={e => { setLogsDateTo(e.target.value); setLogsPage(0); }}
+                                InputLabelProps={{ shrink: true }}
+                                sx={{ width: 155 }}
+                            />
+                            <FormControl size="small" sx={{ minWidth: 140 }}>
+                                <InputLabel>Batch / Dept</InputLabel>
+                                <Select
+                                    value={logsDept}
+                                    label="Batch / Dept"
+                                    onChange={e => { setLogsDept(e.target.value); setLogsPage(0); }}
+                                >
+                                    <MenuItem value="">All Departments</MenuItem>
+                                    {(departments || []).map(d => (
+                                        <MenuItem key={d.department} value={d.department}>{d.department}</MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+                            <TextField
+                                placeholder="Search name or ID..."
+                                size="small"
+                                value={logsSearch}
+                                onChange={e => setLogsSearch(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter') { setLogsPage(0); fetchLogs(); } }}
+                                sx={{ width: 220 }}
+                            />
+                            <Button variant="contained" size="small" onClick={() => { setLogsPage(0); fetchLogs(); }} sx={{ bgcolor: '#059669', height: 40 }}>
+                                Filter
+                            </Button>
+                        </Box>
+
+                        <Box sx={{ display: 'flex', gap: 1 }}>
+                            <Button 
+                                variant="outlined" 
+                                size="small"
+                                startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>download</span>}
+                                href={`/api/attendance/logs/export?format=csv&date_from=${logsDateFrom}&date_to=${logsDateTo}&department=${logsDept}`}
+                                target="_blank"
+                            >
+                                Export CSV
+                            </Button>
+                            <Button 
+                                variant="outlined" 
+                                size="small"
+                                startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>data_object</span>}
+                                href={`/api/attendance/logs/export?format=json&date_from=${logsDateFrom}&date_to=${logsDateTo}&department=${logsDept}`}
+                                target="_blank"
+                            >
+                                Export JSON
+                            </Button>
+                        </Box>
+                    </Box>
+
+                    <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                        {logsLoading ? (
+                            <Box sx={{ p: 5, textAlign: 'center' }}>
+                                <CircularProgress size={32} sx={{ color: '#059669' }} />
+                                <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Loading punch logs...</Typography>
+                            </Box>
+                        ) : (
+                            <Table size="small">
+                                <TableHead sx={{ bgcolor: '#faf9f6' }}>
+                                    <TableRow>
+                                        <TableCell sx={{ fontWeight: 800 }}>Date</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Time</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Enroll #</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Name</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Department</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Verify Mode</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Type</TableCell>
+                                    </TableRow>
+                                </TableHead>
+                                <TableBody>
+                                    {logs.length === 0 ? (
+                                        <TableRow>
+                                            <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
+                                                No punch logs found matching these filters.
+                                            </TableCell>
+                                        </TableRow>
+                                    ) : (
+                                        logs.map((l, idx) => (
+                                            <TableRow key={l.id || idx} sx={{ '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}>
+                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>{l.date}</TableCell>
+                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#059669', fontSize: 13 }}>{l.time}</TableCell>
+                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>{l.enroll_number}</TableCell>
+                                                <TableCell sx={{ fontWeight: 700, color: '#1a1714' }}>{l.user_name || '—'}</TableCell>
+                                                <TableCell><Chip label={l.department || 'General'} size="small" sx={{ height: 20, fontSize: 11 }} /></TableCell>
+                                                <TableCell>
+                                                    <Chip 
+                                                        label={l.verify_mode === 1 ? 'Fingerprint' : l.verify_mode === 2 ? 'Password' : l.verify_mode === 3 ? 'Card' : 'Auto'} 
+                                                        size="small" 
+                                                        sx={{ height: 18, fontSize: 10, bgcolor: '#f4f2ee' }} 
+                                                    />
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Chip 
+                                                        label={l.in_out_mode === 0 ? 'IN' : l.in_out_mode === 1 ? 'OUT' : 'Check'} 
+                                                        size="small" 
+                                                        sx={{ 
+                                                            height: 18, 
+                                                            fontSize: 10, 
+                                                            fontWeight: 800,
+                                                            bgcolor: l.in_out_mode === 0 ? '#d1fae5' : '#fee2e2',
+                                                            color: l.in_out_mode === 0 ? '#047857' : '#b91c1c'
+                                                        }} 
+                                                    />
+                                                </TableCell>
+                                            </TableRow>
+                                        ))
+                                    )}
+                                </TableBody>
+                            </Table>
+                        )}
+                        <TablePagination
+                            component="div"
+                            count={logsTotal}
+                            page={logsPage}
+                            onPageChange={(e, newPage) => setLogsPage(newPage)}
+                            rowsPerPage={logsPerPage}
+                            onRowsPerPageChange={e => { setLogsPerPage(parseInt(e.target.value, 10)); setLogsPage(0); }}
+                            rowsPerPageOptions={[25, 50, 100, 200]}
+                        />
+                    </Paper>
+                </Box>
+            )}
+
+            {/* TAB 3: ENROLLED DIRECTORY */}
+            {subTab === 3 && (
+                <Box>
+                    <Box sx={{ 
+                        p: 2.5, 
+                        mb: 3, 
+                        bgcolor: '#ffffff', 
+                        borderRadius: '12px', 
+                        border: '1px solid rgba(0,0,0,0.08)',
+                        display: 'flex', 
+                        alignItems: 'center', 
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 2
+                    }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap' }}>
+                            <FormControl size="small" sx={{ minWidth: 150 }}>
+                                <InputLabel>Department</InputLabel>
+                                <Select
+                                    value={usersDept}
+                                    label="Department"
+                                    onChange={e => { setUsersDept(e.target.value); setUsersPage(0); }}
+                                >
+                                    <MenuItem value="">All Departments</MenuItem>
+                                    {(departments || []).map(d => (
+                                        <MenuItem key={d.department} value={d.department}>{d.department}</MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+                            <FormControl size="small" sx={{ minWidth: 130 }}>
+                                <InputLabel>Role</InputLabel>
+                                <Select
+                                    value={usersPrivilege}
+                                    label="Role"
+                                    onChange={e => { setUsersPrivilege(e.target.value); setUsersPage(0); }}
+                                >
+                                    <MenuItem value="">All Roles</MenuItem>
+                                    <MenuItem value="0">Standard User</MenuItem>
+                                    <MenuItem value="3">Admin</MenuItem>
+                                </Select>
+                            </FormControl>
+                            <TextField
+                                placeholder="Search user or ID..."
+                                size="small"
+                                value={usersSearch}
+                                onChange={e => setUsersSearch(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter') { setUsersPage(0); fetchUsers(); } }}
+                                sx={{ width: 220 }}
+                            />
+                            <Button variant="contained" size="small" onClick={() => { setUsersPage(0); fetchUsers(); }} sx={{ bgcolor: '#059669', height: 40 }}>
+                                Search
+                            </Button>
+                        </Box>
+
+                        <Button
+                            variant="outlined"
+                            size="small"
+                            startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>sync</span>}
+                            onClick={handleSyncProfiles}
+                            disabled={loading}
+                        >
+                            Sync Profiles
+                        </Button>
+                    </Box>
+
+                    <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                        {usersLoading ? (
+                            <Box sx={{ p: 5, textAlign: 'center' }}>
+                                <CircularProgress size={32} sx={{ color: '#059669' }} />
+                                <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Loading enrolled users...</Typography>
+                            </Box>
+                        ) : (
+                            <Table size="small">
+                                <TableHead sx={{ bgcolor: '#faf9f6' }}>
+                                    <TableRow>
+                                        <TableCell sx={{ fontWeight: 800 }}>Enroll #</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Name</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Department / Batch</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Designation</TableCell>
+                                        <TableCell sx={{ fontWeight: 800 }}>Card / RFID #</TableCell>
+                                        <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Role</TableCell>
+                                        <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Total Punches</TableCell>
+                                    </TableRow>
+                                </TableHead>
+                                <TableBody>
+                                    {users.length === 0 ? (
+                                        <TableRow>
+                                            <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
+                                                No users enrolled matching this search.
+                                            </TableCell>
+                                        </TableRow>
+                                    ) : (
+                                        users.map((u, idx) => (
+                                            <TableRow key={u.enroll_number || idx} sx={{ '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}>
+                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
+                                                    {u.enroll_number}
+                                                </TableCell>
+                                                <TableCell sx={{ fontWeight: 700, color: '#1a1714' }}>
+                                                    {u.name || '—'}
+                                                </TableCell>
+                                                <TableCell>
+                                                    <Chip label={u.department || 'General'} size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700 }} />
+                                                </TableCell>
+                                                <TableCell sx={{ fontSize: 13, color: 'text.secondary' }}>
+                                                    {u.designation || '—'}
+                                                </TableCell>
+                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
+                                                    {u.card_number || '—'}
+                                                </TableCell>
+                                                <TableCell sx={{ textAlign: 'center' }}>
+                                                    <Chip 
+                                                        label={u.privilege === 3 ? 'Admin' : 'User'} 
+                                                        size="small" 
+                                                        sx={{ 
+                                                            height: 18, 
+                                                            fontSize: 10, 
+                                                            fontWeight: 700,
+                                                            bgcolor: u.privilege === 3 ? '#fef3c7' : '#f3f4f6',
+                                                            color: u.privilege === 3 ? '#b45309' : '#374151'
+                                                        }} 
+                                                    />
+                                                </TableCell>
+                                                <TableCell sx={{ textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
+                                                    {u.total_punches || 0}
+                                                </TableCell>
+                                            </TableRow>
+                                        ))
+                                    )}
+                                </TableBody>
+                            </Table>
+                        )}
+                        <TablePagination
+                            component="div"
+                            count={usersTotal}
+                            page={usersPage}
+                            onPageChange={(e, newPage) => setUsersPage(newPage)}
+                            rowsPerPage={usersPerPage}
+                            onRowsPerPageChange={e => { setUsersPerPage(parseInt(e.target.value, 10)); setUsersPage(0); }}
+                            rowsPerPageOptions={[25, 50, 100]}
+                        />
+                    </Paper>
+                </Box>
+            )}
+
+            {/* TAB 4: REALTIME CLOUD SYNC */}
+            {subTab === 4 && (
+                <Box>
+                    {/* Cloud Engine Status Card */}
+                    <Box sx={{ p: 3, mb: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 2 }}>
+                            <Box sx={{ width: 44, height: 44, borderRadius: '10px', bgcolor: '#f0f9ff', color: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                                <span className="material-symbols-rounded" style={{ fontSize: 28 }}>cloud_sync</span>
+                            </Box>
+                            <Box>
+                                <Typography sx={{ fontSize: 17, fontWeight: 800, color: '#1a1714' }}>
+                                    Firebase Realtime Cloud Database Engine
+                                </Typography>
+                                <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+                                    Live bi-directional synchronization between local attendance devices and cloud database
+                                </Typography>
+                            </Box>
+                        </Box>
+
+                        <Divider sx={{ my: 2 }} />
+
+                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: '1fr 1fr 1fr 1fr' }, gap: 2 }}>
+                            <Box sx={{ p: 2, bgcolor: '#faf9f6', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.05)' }}>
+                                <Typography sx={{ color: 'text.secondary', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Cloud Database</Typography>
+                                <Typography sx={{ fontWeight: 700, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", mt: 0.5, color: '#0369a1' }}>
+                                    aims-plus-evaluation
+                                </Typography>
+                            </Box>
+                            <Box sx={{ p: 2, bgcolor: '#faf9f6', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.05)' }}>
+                                <Typography sx={{ color: 'text.secondary', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Connection</Typography>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.5 }}>
+                                    <Box sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#10b981' }} />
+                                    <Typography sx={{ fontWeight: 700, fontSize: 13, color: '#065f46' }}>Connected & Active</Typography>
+                                </Box>
+                            </Box>
+                            <Box sx={{ p: 2, bgcolor: '#faf9f6', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.05)' }}>
+                                <Typography sx={{ color: 'text.secondary', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Last Cloud Sync</Typography>
+                                <Typography sx={{ fontWeight: 700, fontSize: 13, mt: 0.5 }}>
+                                    {cloudStatus?.last_sync_time || 'Active'}
+                                </Typography>
+                            </Box>
+                            <Box sx={{ p: 2, bgcolor: '#faf9f6', borderRadius: '8px', border: '1px solid rgba(0,0,0,0.05)' }}>
+                                <Typography sx={{ color: 'text.secondary', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' }}>Device Mode</Typography>
+                                <Typography sx={{ fontWeight: 700, fontSize: 13, mt: 0.5, color: isOnline ? '#059669' : '#2563eb' }}>
+                                    {isOnline ? 'Hardware Direct' : 'Remote Mode (Cloud)'}
+                                </Typography>
+                            </Box>
+                        </Box>
+                    </Box>
+
+                    {/* Dual Action Cards: Pull vs Push */}
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 3, mb: 3 }}>
+                        {/* CARD 1: PULL / DOWNLOAD (SAFE FOR REMOTE MACHINES) */}
+                        <Box sx={{ p: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid #bfdbfe', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                            <Box>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                                    <span className="material-symbols-rounded" style={{ color: '#2563eb', fontSize: 22 }}>cloud_download</span>
+                                    <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#1e40af' }}>
+                                        Pull from Cloud (Remote Mode & Recovery)
+                                    </Typography>
+                                </Box>
+                                <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 2 }}>
+                                    Downloads student/staff profiles, today's punches, and monthly logs from Firebase Realtime Database into your local attendance database.
+                                </Typography>
+                                <Alert severity="info" sx={{ mb: 2.5, fontSize: 12, borderRadius: '8px', bgcolor: '#eff6ff', color: '#1e40af' }}>
+                                    <strong>Anti-Corruption Guarantee:</strong> Pulling from Cloud is completely non-destructive and safely merges records without duplicates.
+                                </Alert>
+                            </Box>
+
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                                <Button
+                                    variant="contained"
+                                    startIcon={pullingCloud ? <CircularProgress size={18} color="inherit" /> : <span className="material-symbols-rounded">download</span>}
+                                    onClick={handlePullCloud}
+                                    disabled={pullingCloud}
+                                    sx={{ bgcolor: '#2563eb', '&:hover': { bgcolor: '#1d4ed8' }, fontWeight: 700, py: 1.2 }}
+                                >
+                                    {pullingCloud ? 'Pulling from Cloud...' : 'Pull Latest Attendance & Users'}
+                                </Button>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={pullingLifetime ? <CircularProgress size={18} color="inherit" /> : <span className="material-symbols-rounded">inventory_2</span>}
+                                    onClick={handlePullLifetimeCloud}
+                                    disabled={pullingLifetime}
+                                    sx={{ borderColor: '#93c5fd', color: '#1d4ed8', fontWeight: 700 }}
+                                >
+                                    {pullingLifetime ? 'Downloading...' : 'Download Full Lifetime Archive (All Months)'}
+                                </Button>
+                            </Box>
+                        </Box>
+
+                        {/* CARD 2: PUSH / UPLOAD (HOST MACHINE DIRECT SYNC) */}
+                        <Box sx={{ p: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                            <Box>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1.5 }}>
+                                    <span className="material-symbols-rounded" style={{ color: '#059669', fontSize: 22 }}>cloud_upload</span>
+                                    <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#065f46' }}>
+                                        Push to Cloud (Host Machine Upload)
+                                    </Typography>
+                                </Box>
+                                <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 2 }}>
+                                    Pushes punches and user rosters from the local database connected to the biometric machine up to Firebase Realtime Database.
+                                </Typography>
+                                <Alert severity="success" sx={{ mb: 2.5, fontSize: 12, borderRadius: '8px', bgcolor: '#f0fdf4', color: '#166534' }}>
+                                    <strong>Write Safeguards Active:</strong> Empty or corrupted local databases are automatically blocked from overwriting live cloud data.
+                                </Alert>
+                            </Box>
+
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+                                <Button
+                                    variant="contained"
+                                    startIcon={syncingCloud ? <CircularProgress size={18} color="inherit" /> : <span className="material-symbols-rounded">bolt</span>}
+                                    onClick={handleSyncCloud}
+                                    disabled={syncingCloud}
+                                    sx={{ bgcolor: '#059669', '&:hover': { bgcolor: '#047857' }, fontWeight: 700, py: 1.2 }}
+                                >
+                                    {syncingCloud ? 'Syncing...' : 'Trigger Incremental Live Push'}
+                                </Button>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={<span className="material-symbols-rounded">history_edu</span>}
+                                    onClick={handleLifetimeSync}
+                                    sx={{ borderColor: '#a7f3d0', color: '#047857', fontWeight: 700 }}
+                                >
+                                    Push Full Lifetime Archive to Cloud
+                                </Button>
+                            </Box>
+                        </Box>
+                    </Box>
+                </Box>
+            )}
+
+            {/* TAB 5: BACKUPS & AUDIT */}
+            {subTab === 5 && (
+                <Box>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                        <Typography sx={{ fontSize: 16, fontWeight: 800, color: '#1a1714' }}>
+                            Automated Snapshot Backups
+                        </Typography>
+                        <Button 
+                            variant="contained" 
+                            size="small"
+                            startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>add</span>}
+                            onClick={handleCreateBackup}
+                            disabled={loading}
+                            sx={{ bgcolor: '#059669', '&:hover': { bgcolor: '#047857' } }}
+                        >
+                            Create Backup Now
+                        </Button>
+                    </Box>
+
+                    <Paper sx={{ mb: 4, borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                        <Table size="small">
+                            <TableHead sx={{ bgcolor: '#faf9f6' }}>
+                                <TableRow>
+                                    <TableCell sx={{ fontWeight: 800 }}>Filename</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Type</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Size</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Created At</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Action</TableCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {backups.length === 0 ? (
+                                    <TableRow>
+                                        <TableCell colSpan={5} sx={{ textAlign: 'center', py: 3, color: 'text.secondary' }}>
+                                            No backup snapshots found. Click "Create Backup Now" to generate one.
+                                        </TableCell>
+                                    </TableRow>
+                                ) : (
+                                    backups.map((b, idx) => (
+                                        <TableRow key={b.filename || idx} sx={{ '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}>
+                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, fontSize: 13 }}>
+                                                {b.filename}
+                                            </TableCell>
+                                            <TableCell><Chip label={b.type} size="small" sx={{ height: 20, fontSize: 11 }} /></TableCell>
+                                            <TableCell sx={{ fontSize: 13 }}>{b.size}</TableCell>
+                                            <TableCell sx={{ fontSize: 13, color: 'text.secondary' }}>{b.created_at}</TableCell>
+                                            <TableCell sx={{ textAlign: 'center' }}>
+                                                <Button 
+                                                    size="small" 
+                                                    href={`/api/attendance/backups/download/${b.filename}`}
+                                                    target="_blank"
+                                                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 16 }}>download</span>}
+                                                >
+                                                    Download
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))
+                                )}
+                            </TableBody>
+                        </Table>
+                    </Paper>
+
+                    {/* Sync Audit History */}
+                    <Typography sx={{ fontSize: 16, fontWeight: 800, color: '#1a1714', mb: 2 }}>
+                        Hardware Sync History (Audit Log)
+                    </Typography>
+                    <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                        <Table size="small">
+                            <TableHead sx={{ bgcolor: '#faf9f6' }}>
+                                <TableRow>
+                                    <TableCell sx={{ fontWeight: 800 }}>Timestamp</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Trigger</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Status</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Users Synced</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Logs Synced</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>New Added</TableCell>
+                                    <TableCell sx={{ fontWeight: 800 }}>Duration</TableCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {syncHistory.length === 0 ? (
+                                    <TableRow>
+                                        <TableCell colSpan={7} sx={{ textAlign: 'center', py: 3, color: 'text.secondary' }}>
+                                            No sync attempts recorded yet.
+                                        </TableCell>
+                                    </TableRow>
+                                ) : (
+                                    syncHistory.map((h, idx) => (
+                                        <TableRow key={h.id || idx}>
+                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{h.timestamp}</TableCell>
+                                            <TableCell><Chip label={h.trigger_type || 'auto'} size="small" sx={{ height: 18, fontSize: 10 }} /></TableCell>
+                                            <TableCell>
+                                                <Chip 
+                                                    label={h.status} 
+                                                    size="small" 
+                                                    sx={{ 
+                                                        height: 18, 
+                                                        fontSize: 10, 
+                                                        fontWeight: 800,
+                                                        bgcolor: h.status === 'success' ? '#d1fae5' : '#fee2e2',
+                                                        color: h.status === 'success' ? '#047857' : '#b91c1c'
+                                                    }} 
+                                                />
+                                            </TableCell>
+                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace" }}>{h.users_synced}</TableCell>
+                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace" }}>{h.logs_synced}</TableCell>
+                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#059669' }}>+{h.new_logs_added}</TableCell>
+                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{h.duration_ms} ms</TableCell>
+                                        </TableRow>
+                                    ))
+                                )}
+                            </TableBody>
+                        </Table>
+                    </Paper>
+                </Box>
+            )}
+
+            {/* MODALS */}
+            {/* 1. Network Auto-Scan Modal */}
+            <Dialog open={scanModalOpen} onClose={() => setScanModalOpen(false)} maxWidth="sm" fullWidth>
+                <DialogTitle sx={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <span className="material-symbols-rounded" style={{ color: '#059669' }}>radar</span>
+                    Biometric Network Auto-Discovery
+                </DialogTitle>
+                <DialogContent>
+                    <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 2 }}>
+                        Scans all local subnets (192.168.1.x, 192.168.0.x) on port 4370 to discover the biometric machine automatically.
+                    </Typography>
+
+                    {scanningNetwork && (
+                        <Box sx={{ my: 3, textAlign: 'center' }}>
+                            <CircularProgress size={36} sx={{ color: '#059669', mb: 1 }} />
+                            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>Scanning 254+ IP addresses across subnets...</Typography>
+                        </Box>
+                    )}
+
+                    {discoveredDevices.length > 0 && (
+                        <Box sx={{ mt: 2 }}>
+                            <Typography sx={{ fontSize: 13, fontWeight: 700, mb: 1 }}>Discovered Devices:</Typography>
+                            {discoveredDevices.map(d => (
+                                <Box key={d.ip} sx={{ p: 2, bgcolor: '#ecfdf5', borderRadius: '8px', border: '1px solid #a7f3d0', mb: 1 }}>
+                                    <Typography sx={{ fontWeight: 800, color: '#065f46' }}>
+                                        {d.ip}:{d.port} ({d.model})
+                                    </Typography>
+                                    <Typography sx={{ fontSize: 12, color: '#047857' }}>
+                                        Serial: {d.serial_number} | Logs: {d.log_count} | Users: {d.user_count}
+                                    </Typography>
+                                </Box>
+                            ))}
+                        </Box>
+                    )}
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                    <Button onClick={() => setScanModalOpen(false)}>Close</Button>
+                    <Button 
+                        variant="contained" 
+                        onClick={handleScanNetwork} 
+                        disabled={scanningNetwork}
+                        sx={{ bgcolor: '#059669', '&:hover': { bgcolor: '#047857' } }}
+                    >
+                        {scanningNetwork ? 'Scanning...' : 'Start Network Scan'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* 2. Manual IP Configuration Modal */}
+            <Dialog open={ipModalOpen} onClose={() => setIpModalOpen(false)} maxWidth="xs" fullWidth>
+                <DialogTitle sx={{ fontWeight: 800 }}>Configure Device IP</DialogTitle>
+                <DialogContent>
+                    <TextField
+                        fullWidth
+                        label="Device IP Address"
+                        value={customIp}
+                        onChange={e => setCustomIp(e.target.value)}
+                        placeholder="192.168.1.201"
+                        sx={{ mt: 1.5 }}
+                    />
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                    <Button onClick={() => setIpModalOpen(false)}>Cancel</Button>
+                    <Button variant="contained" onClick={handleSetIp} disabled={loading} sx={{ bgcolor: '#059669' }}>
+                        Save & Connect
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* 3. Print Attendance Sheet Modal */}
+            <Dialog open={printModalOpen} onClose={() => setPrintModalOpen(false)} maxWidth="md" fullWidth>
+                <DialogTitle sx={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Print Attendance Sheet</span>
+                    <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
+                        onClick={() => {
+                            document.body.classList.add('printing-attendance');
+                            window.print();
+                            setTimeout(() => document.body.classList.remove('printing-attendance'), 1200);
+                        }}
+                        sx={{ bgcolor: '#059669', '&:hover': { bgcolor: '#047857' } }}
+                    >
+                        Print Now
+                    </Button>
+                </DialogTitle>
+                <DialogContent sx={{ p: 3 }}>
+                    <Box id="printable-attendance-area" sx={{ 
+                        p: 3, 
+                        bgcolor: '#ffffff', 
+                        border: '1px solid #e2e8f0', 
+                        borderRadius: '8px',
+                        fontFamily: "'Plus Jakarta Sans', sans-serif"
+                    }}>
+                        <Box sx={{ textAlign: 'center', pb: 2, mb: 2, borderBottom: '2px solid #1a1714' }}>
+                            <Typography sx={{ fontSize: 22, fontWeight: 900, letterSpacing: '-0.5px' }}>
+                                AIMS
+                            </Typography>
+                            <Typography sx={{ fontSize: 14, fontWeight: 700, color: '#059669', mt: 0.2 }}>
+                                DAILY BIOMETRIC ATTENDANCE REPORT
+                            </Typography>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1.5, fontSize: 12, fontWeight: 600 }}>
+                                <span><strong>Date:</strong> {sheetDate}</span>
+                                <span><strong>Batch:</strong> {sheetDept === 'All' ? 'All Batches' : sheetDept}</span>
+                                <span><strong>Present:</strong> {sheetData?.total_present || 0} / {sheetData?.total_students || 0}</span>
+                            </Box>
+                        </Box>
+
+                        <Table size="small" sx={{ border: '1px solid #cbd5e1' }}>
+                            <TableHead sx={{ bgcolor: '#f1f5f9' }}>
+                                <TableRow>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>#</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>ID</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Student Name</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Batch</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>First IN</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Last OUT</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', width: 100 }}>Signature</TableCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {filteredSheetRows.map((r, idx) => (
+                                    <TableRow key={r.enroll_number || idx}>
+                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1' }}>{idx + 1}</TableCell>
+                                        <TableCell sx={{ fontSize: 10, fontWeight: 700, border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>{r.enroll_number}</TableCell>
+                                        <TableCell sx={{ fontSize: 11, fontWeight: 700, border: '1px solid #cbd5e1' }}>{r.name}</TableCell>
+                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1' }}>{r.department}</TableCell>
+                                        <TableCell sx={{ fontSize: 10, fontWeight: 800, textAlign: 'center', border: '1px solid #cbd5e1', color: r.status === 'Present' ? '#047857' : '#b91c1c' }}>
+                                            {r.status}
+                                        </TableCell>
+                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>{r.first_in || '—'}</TableCell>
+                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>{r.last_out || '—'}</TableCell>
+                                        <TableCell sx={{ border: '1px solid #cbd5e1' }}></TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </Box>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                    <Button onClick={() => setPrintModalOpen(false)}>Close</Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* 4. Print Exam Absence & Discrepancy Report Modal */}
+            <Dialog open={printExamAbsenceOpen} onClose={() => setPrintExamAbsenceOpen(false)} maxWidth="md" fullWidth>
+                <DialogTitle sx={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Print Exam Absence Report</span>
+                    <Button
+                        variant="contained"
+                        size="small"
+                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
+                        onClick={() => {
+                            document.body.classList.add('printing-attendance');
+                            window.print();
+                            setTimeout(() => document.body.classList.remove('printing-attendance'), 1200);
+                        }}
+                        sx={{ bgcolor: '#d97706', '&:hover': { bgcolor: '#b45309' } }}
+                    >
+                        Print Now
+                    </Button>
+                </DialogTitle>
+                <DialogContent sx={{ p: 3 }}>
+                    <Box id="printable-attendance-area" sx={{ 
+                        p: 3, 
+                        bgcolor: '#ffffff', 
+                        border: '1px solid #e2e8f0', 
+                        borderRadius: '8px',
+                        fontFamily: "'Plus Jakarta Sans', sans-serif"
+                    }}>
+                        <Box sx={{ textAlign: 'center', pb: 2, mb: 2, borderBottom: '2px solid #1a1714' }}>
+                            <Typography sx={{ fontSize: 22, fontWeight: 900, letterSpacing: '-0.5px' }}>
+                                AIMS
+                            </Typography>
+                            <Typography sx={{ fontSize: 14, fontWeight: 800, color: '#d97706', mt: 0.2 }}>
+                                DAILY EXAM ABSENTEE & DISCREPANCY VERIFICATION REPORT
+                            </Typography>
+                            <Typography sx={{ fontSize: 11, color: '#64748b', mt: 0.2 }}>
+                                Students recorded PRESENT on Biometric System with Missing / Absent Exam Scores
+                            </Typography>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1.5, fontSize: 12, fontWeight: 600, bgcolor: '#f8fafc', p: 1, borderRadius: '6px' }}>
+                                <span><strong>Date:</strong> {examAbsenceData?.formatted_date || sheetDate}</span>
+                                <span><strong>Batch:</strong> {sheetDept === 'All' ? 'All Batches' : sheetDept}</span>
+                                <span><strong>Exams:</strong> {(examAbsenceData?.daily_exams || []).join(', ') || 'None'}</span>
+                                <span><strong>Absentees:</strong> {filteredExamAbsentees.length} / {examAbsenceData?.total_biometric_present || 0} Present</span>
+                            </Box>
+                        </Box>
+
+                        <Table size="small" sx={{ border: '1px solid #cbd5e1' }}>
+                            <TableHead sx={{ bgcolor: '#f1f5f9' }}>
+                                <TableRow>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', width: 40 }}>#</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', width: 70 }}>ID</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Student Name</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', width: 70 }}>Batch</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Check-In Time</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', textAlign: 'center' }}>Exam Status</TableCell>
+                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', width: 140 }}>Teacher Remark / Sign</TableCell>
+                                </TableRow>
+                            </TableHead>
+                            <TableBody>
+                                {filteredExamAbsentees.length === 0 ? (
+                                    <TableRow>
+                                        <TableCell colSpan={7} sx={{ textAlign: 'center', py: 3, fontSize: 12, border: '1px solid #cbd5e1' }}>
+                                            No exam absentees. All biometric present students have valid exam scores entered!
+                                        </TableCell>
+                                    </TableRow>
+                                ) : (
+                                    filteredExamAbsentees.map((r, idx) => (
+                                        <TableRow key={r.enroll_number || idx}>
+                                            <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1' }}>{idx + 1}</TableCell>
+                                            <TableCell sx={{ fontSize: 10, fontWeight: 700, border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>{r.enroll_number}</TableCell>
+                                            <TableCell sx={{ fontSize: 11, fontWeight: 700, border: '1px solid #cbd5e1' }}>
+                                                {r.name}
+                                                {r.subjects && (
+                                                    <span style={{ fontSize: 9, color: '#4338ca', fontWeight: 600, display: 'block' }}>
+                                                        Improvement: {r.subjects}
+                                                    </span>
+                                                )}
+                                            </TableCell>
+                                            <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1' }}>{r.department}</TableCell>
+                                            <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1', fontFamily: 'monospace', color: '#047857' }}>
+                                                {r.first_in || '—'} ({r.punch_count} punches)
+                                            </TableCell>
+                                            <TableCell sx={{ fontSize: 10, fontWeight: 800, textAlign: 'center', border: '1px solid #cbd5e1', color: '#b91c1c' }}>
+                                                {r.exam_status || 'Absent / Blank'}
+                                            </TableCell>
+                                            <TableCell sx={{ border: '1px solid #cbd5e1' }}></TableCell>
+                                        </TableRow>
+                                    ))
+                                )}
+                            </TableBody>
+                        </Table>
+
+                        <Box sx={{ mt: 3, pt: 2, display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#64748b' }}>
+                            <span>Generated via AIMS Smart Campus System</span>
+                            <span>Invigilator Signature: _______________________</span>
+                        </Box>
+                    </Box>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                    <Button onClick={() => setPrintExamAbsenceOpen(false)}>Close</Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* 5. Copy Attendance as Text Modal */}
+            <Dialog open={copyModalOpen} onClose={() => setCopyModalOpen(false)} maxWidth="sm" fullWidth>
+                <DialogTitle sx={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <span className="material-symbols-rounded" style={{ color: '#0284c7' }}>content_copy</span>
+                        <span>Copy Attendance as Text</span>
+                    </Box>
+                    <IconButton size="small" onClick={() => setCopyModalOpen(false)}>
+                        <span className="material-symbols-rounded">close</span>
+                    </IconButton>
+                </DialogTitle>
+                <DialogContent sx={{ p: 2.5 }}>
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        {/* Class and Filter Selectors */}
+                        <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <FormControl size="small" sx={{ minWidth: 170 }}>
+                                <InputLabel>Select Class / Batch</InputLabel>
+                                <Select
+                                    value={copyTargetDept}
+                                    label="Select Class / Batch"
+                                    onChange={e => setCopyTargetDept(e.target.value)}
+                                >
+                                    <MenuItem value="All">All Classes ({sheetData?.total_students || 0})</MenuItem>
+                                    {(sheetData?.classes || departments || []).map(d => (
+                                        <MenuItem key={d.department} value={d.department}>
+                                            {d.name || `Class ${d.department}`} ({d.total || d.total_users || 0})
+                                        </MenuItem>
+                                    ))}
+                                </Select>
+                            </FormControl>
+
+                            <Box sx={{ display: 'flex', gap: 0.75 }}>
+                                <Chip 
+                                    label="All" 
+                                    clickable 
+                                    color={copyFilterStatus === 'All' ? 'primary' : 'default'}
+                                    onClick={() => setCopyFilterStatus('All')} 
+                                />
+                                <Chip 
+                                    label="Present" 
+                                    clickable 
+                                    color={copyFilterStatus === 'Present' ? 'success' : 'default'}
+                                    onClick={() => setCopyFilterStatus('Present')} 
+                                />
+                                <Chip 
+                                    label="Absent" 
+                                    clickable 
+                                    color={copyFilterStatus === 'Absent' ? 'error' : 'default'}
+                                    onClick={() => setCopyFilterStatus('Absent')} 
+                                />
+                            </Box>
+                        </Box>
+
+                        {/* Formatting Options */}
+                        <Box sx={{ display: 'flex', gap: 3, alignItems: 'center', bgcolor: '#f8fafc', p: 1.25, borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                            <FormControlLabel
+                                control={
+                                    <Switch 
+                                        checked={copyIncludeNumbers} 
+                                        onChange={e => setCopyIncludeNumbers(e.target.checked)} 
+                                        size="small"
+                                        color="primary"
+                                    />
+                                }
+                                label={<Typography sx={{ fontSize: 13, fontWeight: 600 }}>Numbered (1. Name)</Typography>}
+                            />
+                            <FormControlLabel
+                                control={
+                                    <Switch 
+                                        checked={copyUppercase} 
+                                        onChange={e => setCopyUppercase(e.target.checked)} 
+                                        size="small"
+                                        color="primary"
+                                    />
+                                }
+                                label={<Typography sx={{ fontSize: 13, fontWeight: 600 }}>UPPERCASE</Typography>}
+                            />
+                        </Box>
+
+                        {/* Live Textarea Preview */}
+                        <Box>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                                <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>
+                                    Preview ({previewStudents.length} names):
+                                </Typography>
+                                <Typography sx={{ fontSize: 11, color: '#0284c7', fontWeight: 600 }}>
+                                    Target: {copyTargetDept === 'All' ? 'All Classes' : `Class ${copyTargetDept}`} • {copyFilterStatus}
+                                </Typography>
+                            </Box>
+                            <TextField
+                                multiline
+                                rows={8}
+                                fullWidth
+                                value={generatedCopyText || 'No student names for this selection.'}
+                                InputProps={{ readOnly: true }}
+                                sx={{
+                                    bgcolor: '#faf9f6',
+                                    '& .MuiInputBase-input': {
+                                        fontFamily: "'JetBrains Mono', monospace",
+                                        fontSize: 12.5,
+                                        lineHeight: 1.6
+                                    }
+                                }}
+                            />
+                        </Box>
+                    </Box>
+                </DialogContent>
+                <DialogActions sx={{ px: 3, pb: 2.5, justifyContent: 'space-between' }}>
+                    <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
+                        Copies directly to clipboard ready for WhatsApp / Telegram.
+                    </Typography>
+                    <Box sx={{ display: 'flex', gap: 1 }}>
+                        <Button onClick={() => setCopyModalOpen(false)}>Close</Button>
+                        <Button 
+                            variant="contained" 
+                            startIcon={<span className="material-symbols-rounded">content_copy</span>}
+                            onClick={() => copyToClipboard(generatedCopyText, `Copied ${previewStudents.length} student names to clipboard!`)}
+                            disabled={!generatedCopyText}
+                            sx={{ bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' }, fontWeight: 700 }}
+                        >
+                            Copy to Clipboard
+                        </Button>
+                    </Box>
+                </DialogActions>
+            </Dialog>
+        </Box>
+    );
+};
+
+export default window.Attendance;
