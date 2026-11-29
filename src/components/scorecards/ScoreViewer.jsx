@@ -3945,10 +3945,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             )}
                         </Box>
                     ) : null}
-
-                    <Typography sx={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>
-                        Enter = Full ({apCurrentStep ? apCurrentQMax : 0}) & Next · {apCurrentStep && apCurrentStep.isGroup ? `1–${apCurrentQMax} = Score · ` : ''}Tab / 2×Shift = 0 · Shift+Score = Custom · 0–9 = Jump (500ms) · Ctrl+B = Set B · Alt = Save
-                    </Typography>
                 </>
             )}
         </Box>
