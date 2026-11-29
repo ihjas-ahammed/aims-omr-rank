@@ -11,6 +11,7 @@ import './CalibrationModal.jsx';
 import './StatusBar.jsx';
 import './StudentCard.jsx';
 import './ExamReportModal.jsx';
+import './SpecialReportModal.jsx';
 
 if (typeof window !== 'undefined' && window.api && window.api.getWhatsAppConfig) {
     window.api.getWhatsAppConfig().then(cfg => {
@@ -1360,6 +1361,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     // --- Exam Report Modal state ---
     const [examReportOpen, setExamReportOpen] = useState(false);
     const [examReportModalReady, setExamReportModalReady] = useState(() => Boolean(window.ExamReportModal));
+    const [specialReportOpen, setSpecialReportOpen] = useState(false);
+    const [specialReportModalReady, setSpecialReportModalReady] = useState(() => Boolean(window.SpecialReportModal));
 
     // --- Manage Improvement Subjects states ---
     const [manageImpOpen, setManageImpOpen] = useState(false);
@@ -4618,6 +4621,26 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 <Button
                     size="small"
                     variant="contained"
+                    onClick={() => {
+                        setSpecialReportModalReady(true);
+                        setSpecialReportOpen(true);
+                    }}
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 17 }}>summarize</span>}
+                    sx={{
+                        textTransform: 'none', fontSize: 12.5, fontWeight: 700,
+                        bgcolor: '#0f766e', color: '#fff',
+                        '&:hover': { bgcolor: '#115e59' },
+                        mr: 1,
+                        height: 32,
+                        borderRadius: '6px',
+                        boxShadow: '0 1px 4px rgba(15,118,110,0.25)'
+                    }}
+                >
+                    Special Report
+                </Button>
+                <Button
+                    size="small"
+                    variant="contained"
                     onClick={printRetests}
                     disabled={counts.retest === 0}
                     sx={{
@@ -6095,6 +6118,16 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     filesData={filesData}
                     activeExam={viewExam}
                     examOptions={examOptions}
+                />
+            )}
+
+            {(Boolean(window.SpecialReportModal) || specialReportModalReady) && window.SpecialReportModal && (
+                <window.SpecialReportModal
+                    open={specialReportOpen}
+                    onClose={() => setSpecialReportOpen(false)}
+                    selectedFiles={selectedFiles}
+                    filesData={filesData}
+                    allExams={examOptions}
                 />
             )}
 
