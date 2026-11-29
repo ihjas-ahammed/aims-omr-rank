@@ -127,9 +127,20 @@ export const attendanceFirebaseApi = {
       (u: any) => !department || String(u.department || '').toUpperCase() === department.toUpperCase()
     );
     const recent = Array.isArray(lt.recent_punches) ? lt.recent_punches : [];
-    const filteredRecent = department
+    const filteredRecent = (department
       ? recent.filter((p: any) => String(p.department || '').toUpperCase() === department.toUpperCase())
-      : recent;
+      : recent
+    ).map((p: any) => {
+      const userObj = atdUsersCache[String(p.enroll_number || '')];
+      const resolvedName = p.user_name || p.name || userObj?.name || '';
+      return {
+        ...p,
+        user_name: resolvedName,
+        name: resolvedName,
+        date: p.date || lt.date || (p.timestamp ? String(p.timestamp).split(' ')[0] : ''),
+        department: p.department || userObj?.department || 'General',
+      };
+    });
     return {
       success: true,
       stats: {
