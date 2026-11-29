@@ -6,6 +6,34 @@ if (typeof window !== 'undefined') {
   window.MaterialUI = MaterialUI;
   window.api = api;
 }
+const { Box, Typography } = MaterialUI;
+
+window.SettingsGroup = function SettingsGroup({ children }) {
+    return (
+        <Box sx={{ border: '1px solid rgba(0,0,0,0.08)', borderRadius: '8px', mb: 3, bgcolor: '#ffffff', overflow: 'hidden' }}>
+            {React.Children.map(children, (child, index) => {
+                if (!React.isValidElement(child)) return child;
+                const isLast = index === React.Children.count(children) - 1;
+                return React.cloneElement(child, { isLast });
+            })}
+        </Box>
+    );
+};
+
+window.SettingsRow = function SettingsRow({ icon, title, subtitle, control, isLast, onClick }) {
+    return (
+        <Box onClick={onClick} sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', gap: 2, p: 2.25, minHeight: 68, borderBottom: isLast ? 'none' : '1px solid rgba(0,0,0,0.08)', cursor: onClick ? 'pointer' : 'default', '&:hover': onClick ? { bgcolor: 'rgba(0,0,0,0.02)' } : {} }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5, width: { xs: '100%', md: 'auto' } }}>
+                {icon && <Box sx={{ color: 'text.secondary', display: 'flex', flexShrink: 0 }}>{icon}</Box>}
+                <Box>
+                    <Typography sx={{ fontSize: 14, fontWeight: 600, color: 'text.primary', lineHeight: 1.3 }}>{title}</Typography>
+                    {subtitle && <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.4, lineHeight: 1.3 }}>{subtitle}</Typography>}
+                </Box>
+            </Box>
+            {control && <Box sx={{ flexShrink: 0, width: { xs: '100%', md: 'auto' } }}>{control}</Box>}
+        </Box>
+    );
+};
 
 // Global Persistent App State Manager
 window.AIMSState = {

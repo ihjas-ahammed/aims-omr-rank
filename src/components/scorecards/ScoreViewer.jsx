@@ -7,6 +7,8 @@ if (typeof window !== 'undefined') {
   window.api = api;
 }
 import './legacyGlobals.jsx';
+import './CalibrationModal.jsx';
+import './StatusBar.jsx';
 import './StudentCard.jsx';
 import './ExamReportModal.jsx';
 
@@ -1140,7 +1142,7 @@ window.SpeedometerHeader = function SpeedometerHeader({
 window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     const { useState, useEffect, useMemo, useRef, useCallback } = React;
     const { 
-        Box, Typography, Select, MenuItem, TextField, Button, Checkbox, 
+        Alert, Box, Typography, Select, MenuItem, TextField, Button, Checkbox, 
         ListItemText, OutlinedInput, Dialog, DialogTitle, DialogContent, 
         DialogActions, IconButton, Chip, FormControl, FormControlLabel, Table, TableBody, 
         TableCell, TableContainer, TableHead, TableRow, Paper, CircularProgress, Popover 
