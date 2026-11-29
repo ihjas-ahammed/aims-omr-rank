@@ -3427,10 +3427,14 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 // Plain digits (no Shift/Ctrl/Alt):
                 // - On a 1-mark question group, numbers 1..maxMarks enter the score directly without Shift
                 // - Otherwise (or if > maxMarks), jump to Question # (2 digits if pressed within 500ms)
-                if (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && /^[0-9]$/.test(e.key)) {
+                // Supports both main number keys and Numpad keys (even when NumLock is OFF)
+                const apPlainDigit = (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey)
+                    ? (/^[0-9]$/.test(e.key) ? e.key : digitFromKeyCode(e))
+                    : null;
+                if (apPlainDigit !== null) {
                     e.preventDefault();
                     if (qnoJumpTimerRef.current) clearTimeout(qnoJumpTimerRef.current);
-                    const nextBuf = qnoJumpBufferRef.current + e.key;
+                    const nextBuf = qnoJumpBufferRef.current + apPlainDigit;
                     const num = parseInt(nextBuf, 10);
                     const stepIdx = apQuestionIdx < apSteps.length ? apQuestionIdx : 0;
                     const curStep = apSteps[stepIdx];
@@ -3492,10 +3496,13 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 }
             }
 
-            if (['1', '2', '3', '4', '5', '6'].includes(e.key)) {
+            const plainDigit = (!e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey)
+                ? (/^[0-9]$/.test(e.key) ? e.key : digitFromKeyCode(e))
+                : null;
+            if (plainDigit !== null && ['1', '2', '3', '4', '5', '6'].includes(plainDigit)) {
                 e.preventDefault();
-                handleAddScore(Number(e.key));
-            } else if (e.key === '0') {
+                handleAddScore(Number(plainDigit));
+            } else if (plainDigit === '0') {
                 e.preventDefault();
                 handleAddScore(0);
             } else if (e.key === 'Enter') {
