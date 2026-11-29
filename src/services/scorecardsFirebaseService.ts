@@ -1,0 +1,824 @@
+import { ref, get, onValue, update, set, remove } from 'firebase/database';
+import { GoogleGenAI } from '@google/genai';
+import { rtdb } from './firebaseService';
+
+// LocalStorage cache keys for instant startup & offline-first speed
+const LS_KEYS = {
+  STUDENTS: 'aims_sc_cache_students_v1',
+  ATT_USERS: 'aims_sc_cache_att_users_v1',
+  ANSWER_KEYS: 'aims_sc_cache_answer_keys_v1',
+  EXAM_COLUMNS: 'aims_sc_cache_exam_columns_v1',
+  SENT_STATUS: 'aims_sc_cache_sent_v1',
+  IMP_STUDENTS: 'aims_sc_cache_imp_students_v1',
+  IMP_CONFIG: 'aims_sc_cache_imp_config_v1',
+};
+
+export function escapeRtdbKey(key: string): string {
+  return String(key || '')
+    .replace(/\./g, '_dot_')
+    .replace(/\$/g, '_dollar_')
+    .replace(/#/g, '_hash_')
+    .replace(/\[/g, '_ob_')
+    .replace(/\]/g, '_cb_')
+    .replace(/\//g, '_slash_');
+}
+
+export function unescapeRtdbKey(key: string): string {
+  return String(key || '')
+    .replace(/_dot_/g, '.')
+    .replace(/_dollar_/g, '$')
+    .replace(/_hash_/g, '#')
+    .replace(/_ob_/g, '[')
+    .replace(/_cb_/g, ']')
+    .replace(/_slash_/g, '/');
+}
+
+function readLsJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLsJson(key: string, val: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+// In-memory mirrors initialized immediately from localStorage
+let studentsCache: Record<string, any> = readLsJson(LS_KEYS.STUDENTS, {});
+let attUsersCache: Record<string, any> = readLsJson(LS_KEYS.ATT_USERS, {});
+let answerKeysCache: Record<string, any> = readLsJson(LS_KEYS.ANSWER_KEYS, {});
+let examColumnsCache: Record<string, string[]> = readLsJson(LS_KEYS.EXAM_COLUMNS, {});
+let sentStatusCache: Record<string, boolean> = readLsJson(LS_KEYS.SENT_STATUS, {});
+let impStudentsCache: Record<string, any> = readLsJson(LS_KEYS.IMP_STUDENTS, {});
+let impConfigCache: Record<string, any> = readLsJson(LS_KEYS.IMP_CONFIG, {});
+
+let listenersStarted = false;
+let initialReadyPromise: Promise<void> | null = null;
+
+function notifyRtdbUpdated(scope: string) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('aims:rtdb-updated', { detail: { scope } }));
+  }
+}
+
+export function ensureScorecardsRealtimeSync(): Promise<void> {
+  if (!rtdb) return Promise.resolve();
+  if (!listenersStarted) {
+    listenersStarted = true;
+    const subscribe = (path: string, lsKey: string, setter: (v: any) => void, scope: string) => {
+      onValue(ref(rtdb!, path), (snap) => {
+        const val = snap.val() || {};
+        setter(val);
+        writeLsJson(lsKey, val);
+        notifyRtdbUpdated(scope);
+      });
+    };
+    subscribe('students', LS_KEYS.STUDENTS, (v) => { studentsCache = v; }, 'students');
+    subscribe('attendance/users', LS_KEYS.ATT_USERS, (v) => { attUsersCache = v; }, 'attendance');
+    subscribe('exam_answer_keys', LS_KEYS.ANSWER_KEYS, (v) => { answerKeysCache = v; }, 'answer_keys');
+    subscribe('exam_columns', LS_KEYS.EXAM_COLUMNS, (v) => { examColumnsCache = v; }, 'exam_columns');
+    subscribe('scorecard_sent_status', LS_KEYS.SENT_STATUS, (v) => { sentStatusCache = v; }, 'sent_status');
+    subscribe('improvement_students', LS_KEYS.IMP_STUDENTS, (v) => { impStudentsCache = v; }, 'imp_students');
+    subscribe('improvement_config', LS_KEYS.IMP_CONFIG, (v) => { impConfigCache = v; }, 'imp_config');
+  }
+
+  if (Object.keys(studentsCache).length > 0) {
+    return Promise.resolve();
+  }
+  if (!initialReadyPromise) {
+    initialReadyPromise = Promise.all([
+      get(ref(rtdb, 'students')).then((s) => { studentsCache = s.val() || {}; writeLsJson(LS_KEYS.STUDENTS, studentsCache); }),
+      get(ref(rtdb, 'attendance/users')).then((s) => { attUsersCache = s.val() || {}; writeLsJson(LS_KEYS.ATT_USERS, attUsersCache); }),
+      get(ref(rtdb, 'exam_answer_keys')).then((s) => { answerKeysCache = s.val() || {}; writeLsJson(LS_KEYS.ANSWER_KEYS, answerKeysCache); }),
+      get(ref(rtdb, 'exam_columns')).then((s) => { examColumnsCache = s.val() || {}; writeLsJson(LS_KEYS.EXAM_COLUMNS, examColumnsCache); }),
+      get(ref(rtdb, 'scorecard_sent_status')).then((s) => { sentStatusCache = s.val() || {}; writeLsJson(LS_KEYS.SENT_STATUS, sentStatusCache); }),
+      get(ref(rtdb, 'improvement_students')).then((s) => { impStudentsCache = s.val() || {}; writeLsJson(LS_KEYS.IMP_STUDENTS, impStudentsCache); }),
+      get(ref(rtdb, 'improvement_config')).then((s) => { impConfigCache = s.val() || {}; writeLsJson(LS_KEYS.IMP_CONFIG, impConfigCache); }),
+    ]).then(() => {
+      notifyRtdbUpdated('all');
+    }).catch(() => {});
+  }
+  return initialReadyPromise;
+}
+
+// ---- Header & doc_id helpers matching AUTO TEXT / main/sync.py ----
+
+function parseHeaderParts(header: string) {
+  const hStr = String(header || '').trim();
+  const isImp = hStr.startsWith('#') || hStr.startsWith('^');
+  const isPrefixedCum = hStr.startsWith('*');
+  const clean = hStr.replace(/^[*#^]+/, '').trim();
+  const m = clean.match(/^(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\s+(.+?)\s+(\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const day = parseInt(m[1], 10);
+  const month = parseInt(m[2], 10);
+  const subject = m[3].trim();
+  const maxScore = parseFloat(m[4]);
+  const isCum = isPrefixedCum || (!isImp && maxScore >= 25);
+  return { day, month, subject, maxScore, isCum, isImp };
+}
+
+function headerToDocId(header: string): string | null {
+  const p = parseHeaderParts(header);
+  if (!p) return null;
+  const dd = String(p.day).padStart(2, '0');
+  const mm = String(p.month).padStart(2, '0');
+  if (p.isImp) return `${dd}-${mm}-2026_IMP_${p.subject}`;
+  if (p.isCum) return `${dd}-${mm}-2026_CUM_${p.subject}`;
+  return `${dd}-${mm}-2026_${p.subject}`;
+}
+
+function docIdToHeader(docId: string, scoreInfo: any): string {
+  const unesc = unescapeRtdbKey(docId);
+  const parts = unesc.split('_');
+  const dateParts = (parts[0] || '').split('-');
+  const dd = dateParts[0] ? String(parseInt(dateParts[0], 10)).padStart(2, '0') : '01';
+  const mm = dateParts[1] ? String(parseInt(dateParts[1], 10)).padStart(2, '0') : '01';
+  const isImp = Boolean(scoreInfo?.is_improvement) || unesc.includes('_IMP_') || scoreInfo?.exam_type === 'IMPROVEMENT DAILY EXAMS';
+  const maxSc = Number(scoreInfo?.max_score ?? 15);
+  const isCum = !isImp && (unesc.includes('_CUM_') || scoreInfo?.exam_type === 'CUMULATIVE EXAMS' || maxSc >= 25);
+  const subj = String(scoreInfo?.subject_string || scoreInfo?.subject || parts[parts.length - 1] || 'EXAM').trim();
+  const maxStr = Number.isInteger(maxSc) ? String(maxSc) : String(maxSc);
+  const prefix = isImp ? '#' : (isCum ? '*' : '');
+  return `${prefix}${dd}/${mm} ${subj} ${maxStr}`;
+}
+
+function compareHeaderChrono(h1: string, h2: string): number {
+  const p1 = parseHeaderParts(h1);
+  const p2 = parseHeaderParts(h2);
+  if (!p1 && !p2) return h1.localeCompare(h2);
+  if (!p1) return -1;
+  if (!p2) return 1;
+  const d1 = new Date(2026, p1.month - 1, p1.day).getTime();
+  const d2 = new Date(2026, p2.month - 1, p2.day).getTime();
+  if (d1 !== d2) return d1 - d2;
+  return h1.localeCompare(h2);
+}
+
+function normalizeClassFromKey(escKey: string, studentObj: any): string {
+  if (studentObj?.class) return String(studentObj.class).trim().toUpperCase();
+  const key = unescapeRtdbKey(escKey);
+  if (key.includes('::')) return key.split('::').pop()!.trim().toUpperCase();
+  return 'UNKNOWN';
+}
+
+function formatScoreCell(val: any): string {
+  if (val === null || val === undefined || val === '') return '';
+  if (typeof val === 'string') {
+    const s = val.trim();
+    if (s.toUpperCase() === 'A' || s === '-1') return 'A';
+    return s;
+  }
+  if (typeof val === 'number') {
+    if (val === -1) return 'A';
+    return Number.isInteger(val) ? String(val) : String(Math.round(val * 10) / 10);
+  }
+  return String(val);
+}
+
+// ---- Attendance Smart DB Matching (mirrors main/services/attendance_matcher.py) ----
+
+function normalizeName(name: string): string {
+  if (!name) return '';
+  let s = String(name).replace(/\(.*?\)/g, '').toUpperCase().trim();
+  s = s.replace(/\b(MHD|MOHD|MD|MOHAMMED|MUHAMMAD|MOHED|MUAMMED)\b/g, 'MUHAMMED');
+  s = s.replace(/\b(FATHIMATH|FATJHIMA|FATHIMIA)\b/g, 'FATHIMA');
+  s = s.replace(/\b(AHMED)\b/g, 'AHAMMED');
+  s = s.replace(/\b(SHIRIN)\b/g, 'SHERIN');
+  s = s.replace(/\b(AYSHA)\b/g, 'AYISHA');
+  return s.replace(/[^A-Z0-9]/g, '');
+}
+
+function cleanStr(s: string): string {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function getBaseBatch(fileOrClass: string): string {
+  const base = String(fileOrClass || '').replace(/\.csv$/i, '').toUpperCase();
+  for (const b of ['A1', 'A2', 'B1', 'B2', 'B3']) {
+    if (base.startsWith(b)) return b;
+  }
+  return base;
+}
+
+function buildAttendanceUsersList() {
+  return Object.values(attUsersCache || {})
+    .filter((u: any) => u && String(u.employee_code || '') && !String(u.employee_code || '').startsWith('Del_'))
+    .map((u: any) => ({
+      enroll: String(u.enroll_number || ''),
+      name: String(u.name || ''),
+      dept: String(u.department || ''),
+      contact: String(u.contact || ''),
+      enabled: Boolean(u.enabled ?? 1),
+      clean_name: cleanStr(u.name || ''),
+      norm_name: normalizeName(u.name || ''),
+    }));
+}
+
+function matchStudentInAttendance(name: string, batch: string, usersList: ReturnType<typeof buildAttendanceUsersList>) {
+  const targetNorm = normalizeName(name);
+  const targetClean = cleanStr(name);
+  const baseBatch = getBaseBatch(batch);
+
+  const pool = usersList.filter((u) => !baseBatch || !u.dept || u.dept.toUpperCase() === baseBatch || u.dept === 'General');
+  const searchPool = pool.length > 0 ? pool : usersList;
+
+  for (const u of searchPool) {
+    if (u.name.trim().toLowerCase() === name.trim().toLowerCase()) {
+      return { matched: true, exact_name: true, db_name: u.name, enroll: u.enroll, dept: u.dept };
+    }
+  }
+  for (const u of searchPool) {
+    if (u.norm_name && targetNorm && (u.norm_name === targetNorm || u.clean_name === targetClean)) {
+      return { matched: true, exact_name: false, db_name: u.name, enroll: u.enroll, dept: u.dept };
+    }
+  }
+  return { matched: false, exact_name: false };
+}
+
+// Build virtual CSV structure for a given class file (e.g. "B2.csv")
+function buildClassTable(file: string) {
+  const className = file.replace(/\.csv$/i, '').toUpperCase();
+  const classStudents: Array<{ key: string; escKey: string; data: any }> = [];
+
+  for (const [escKey, sData] of Object.entries(studentsCache || {})) {
+    if (!sData || typeof sData !== 'object') continue;
+    const sClass = normalizeClassFromKey(escKey, sData);
+    if (sClass === className) {
+      classStudents.push({ key: unescapeRtdbKey(escKey), escKey, data: sData });
+    }
+  }
+
+  classStudents.sort((a, b) => String(a.data.name || '').localeCompare(String(b.data.name || '')));
+
+  // Collect all exam headers across students + explicitly registered exam_columns
+  const docIdToHeaderMap = new Map<string, string>();
+  const headerSet = new Set<string>();
+
+  const extraCols = examColumnsCache?.[className] || [];
+  for (const colH of extraCols) {
+    if (colH && colH.trim()) {
+      headerSet.add(colH.trim());
+      const dId = headerToDocId(colH.trim());
+      if (dId) docIdToHeaderMap.set(dId, colH.trim());
+    }
+  }
+
+  for (const st of classStudents) {
+    const results = st.data.exam_results || {};
+    for (const [escDocId, info] of Object.entries<any>(results)) {
+      if (!info || typeof info !== 'object') continue;
+      const docId = unescapeRtdbKey(escDocId);
+      const h = docIdToHeader(docId, info);
+      headerSet.add(h);
+      docIdToHeaderMap.set(docId, h);
+    }
+  }
+
+  const examHeaders = Array.from(headerSet).sort(compareHeaderChrono);
+  const headers = ['Sl No', 'Name', 'Parents No', ...examHeaders];
+
+  const attUsers = buildAttendanceUsersList();
+  const attendance_matches: Record<number, any> = {};
+  const in_attendance: Record<number, boolean> = {};
+
+  const rows: string[][] = classStudents.map((st, idx) => {
+    const row: string[] = [
+      String(idx + 1),
+      String(st.data.name || ''),
+      String(st.data.whatsapp || st.data.phone || ''),
+    ];
+    const results = st.data.exam_results || {};
+    // Map header -> score value
+    const scoreByHeader = new Map<string, string>();
+    for (const [escDocId, info] of Object.entries<any>(results)) {
+      if (!info || typeof info !== 'object') continue;
+      const docId = unescapeRtdbKey(escDocId);
+      const h = docIdToHeaderMap.get(docId) || docIdToHeader(docId, info);
+      scoreByHeader.set(h, formatScoreCell(info.score));
+    }
+    for (const h of examHeaders) {
+      row.push(scoreByHeader.get(h) ?? '');
+    }
+
+    const match = matchStudentInAttendance(String(st.data.name || ''), className, attUsers);
+    attendance_matches[idx] = match;
+    in_attendance[idx] = attUsers.length === 0 ? true : Boolean(match.matched);
+    return row;
+  });
+
+  return { headers, rows, attendance_matches, in_attendance, classStudents };
+}
+
+export const scorecardsApi = {
+  invalidateCache() {
+    // localStorage + onValue handles cache live
+  },
+
+  async getFiles() {
+    await ensureScorecardsRealtimeSync();
+    const classes = new Set<string>();
+    for (const [escKey, sData] of Object.entries(studentsCache || {})) {
+      if (!sData || typeof sData !== 'object') continue;
+      const c = normalizeClassFromKey(escKey, sData);
+      if (c && c !== 'UNKNOWN') classes.add(`${c}.csv`);
+    }
+    for (const c of Object.keys(examColumnsCache || {})) {
+      if (c) classes.add(`${c.toUpperCase()}.csv`);
+    }
+    return { files: Array.from(classes).sort() };
+  },
+
+  async getCSVData(file: string) {
+    await ensureScorecardsRealtimeSync();
+    const { headers, rows, attendance_matches, in_attendance } = buildClassTable(file);
+    return { headers, rows, attendance_matches, in_attendance };
+  },
+
+  async updateCSVRow(file: string, rowIndex: number, colIndex: number, value: string) {
+    await ensureScorecardsRealtimeSync();
+    const { headers, classStudents } = buildClassTable(file);
+    const st = classStudents[rowIndex];
+    if (!st) return { error: 'Student row not found' };
+
+    const colHeader = headers[colIndex];
+    const updates: Record<string, any> = {};
+    const trimmed = String(value ?? '').trim();
+
+    if (colIndex === 1) {
+      // Rename student
+      return this.renameStudent({ file, old_name: st.data.name, new_name: trimmed });
+    }
+    if (colIndex === 2) {
+      // Update WhatsApp / Parents No
+      st.data.whatsapp = trimmed;
+      updates[`students/${st.escKey}/whatsapp`] = trimmed;
+    } else if (colHeader) {
+      const p = parseHeaderParts(colHeader);
+      const docId = headerToDocId(colHeader);
+      if (!p || !docId) return { error: `Invalid exam header: ${colHeader}` };
+      const escDocId = escapeRtdbKey(docId);
+
+      if (!st.data.exam_results) st.data.exam_results = {};
+
+      if (trimmed === '') {
+        delete st.data.exam_results[escDocId];
+        updates[`students/${st.escKey}/exam_results/${escDocId}`] = null;
+      } else {
+        const scoreVal = trimmed.toUpperCase() === 'A' ? -1 : parseFloat(trimmed);
+        const finalVal = Number.isNaN(scoreVal) ? trimmed : scoreVal;
+        const examType = p.isImp
+          ? 'IMPROVEMENT DAILY EXAMS'
+          : p.isCum
+            ? 'CUMULATIVE EXAMS'
+            : 'DAILY EXAMS';
+        const scoreObj = {
+          score: finalVal,
+          max_score: p.maxScore,
+          subject: p.subject,
+          subject_string: p.subject,
+          date: new Date(Date.UTC(2026, p.month - 1, p.day)).toISOString().replace('.000Z', 'Z'),
+          exam_type: examType,
+          is_improvement: p.isImp,
+        };
+        st.data.exam_results[escDocId] = scoreObj;
+        updates[`students/${st.escKey}/exam_results/${escDocId}`] = scoreObj;
+      }
+    }
+
+    writeLsJson(LS_KEYS.STUDENTS, studentsCache);
+    if (rtdb && Object.keys(updates).length > 0) {
+      await update(ref(rtdb), updates);
+    }
+    return { status: 'success', success: true };
+  },
+
+  async addExamColumn(data: any) {
+    await ensureScorecardsRealtimeSync();
+    const files: string[] = Array.isArray(data.files) ? data.files : [];
+    const dateStr = String(data.date || '').trim();
+    const subjects = String(data.subjects || '').trim().toUpperCase();
+    const maxScore = String(data.max_score || '').trim();
+    const examType = String(data.exam_type || 'DAILY EXAMS').toUpperCase();
+
+    const prefix = examType.includes('IMPROVEMENT')
+      ? '#'
+      : examType.includes('CUMULATIVE') || examType.includes('MODEL')
+        ? '*'
+        : '';
+    const header = `${prefix}${dateStr} ${subjects} ${maxScore}`.trim();
+
+    const updates: Record<string, any> = {};
+    for (const f of files) {
+      const cls = f.replace(/\.csv$/i, '').toUpperCase();
+      const existing = Array.isArray(examColumnsCache[cls]) ? [...examColumnsCache[cls]] : [];
+      if (!existing.includes(header)) {
+        existing.push(header);
+        examColumnsCache[cls] = existing;
+        updates[`exam_columns/${cls}`] = existing;
+      }
+    }
+    writeLsJson(LS_KEYS.EXAM_COLUMNS, examColumnsCache);
+    if (rtdb && Object.keys(updates).length > 0) {
+      await update(ref(rtdb), updates);
+    }
+    if (data.answer_key_json) {
+      const firstCls = (files[0] || '').replace(/\.csv$/i, '').toUpperCase();
+      await this.saveAnswerKeyJson({
+        exam_header: header,
+        base_class: firstCls,
+        answer_key: data.answer_key_json,
+        date_str: dateStr,
+        subjects,
+        max_score: maxScore,
+        exam_type: examType,
+      });
+    }
+    return { status: 'success', success: true, header };
+  },
+
+  async updateExamHeader(file: string, oldHeader: string, newHeader: string) {
+    await ensureScorecardsRealtimeSync();
+    const cls = file.replace(/\.csv$/i, '').toUpperCase();
+    const oldDocId = headerToDocId(oldHeader);
+    const newDocId = headerToDocId(newHeader);
+    const newParts = parseHeaderParts(newHeader);
+    if (!newDocId || !newParts) return { error: 'Invalid new header format' };
+
+    const escOld = oldDocId ? escapeRtdbKey(oldDocId) : '';
+    const escNew = escapeRtdbKey(newDocId);
+    const updates: Record<string, any> = {};
+
+    const cols = Array.isArray(examColumnsCache[cls]) ? [...examColumnsCache[cls]] : [];
+    const idx = cols.indexOf(oldHeader);
+    if (idx !== -1) {
+      cols[idx] = newHeader;
+      examColumnsCache[cls] = cols;
+      updates[`exam_columns/${cls}`] = cols;
+    }
+
+    for (const [escKey, sData] of Object.entries(studentsCache || {})) {
+      if (!sData || normalizeClassFromKey(escKey, sData) !== cls) continue;
+      const results = sData.exam_results || {};
+      if (escOld && results[escOld]) {
+        const moved = {
+          ...results[escOld],
+          max_score: newParts.maxScore,
+          subject: newParts.subject,
+          subject_string: newParts.subject,
+          is_improvement: newParts.isImp,
+          exam_type: newParts.isImp ? 'IMPROVEMENT DAILY EXAMS' : (newParts.isCum ? 'CUMULATIVE EXAMS' : 'DAILY EXAMS'),
+          date: new Date(Date.UTC(2026, newParts.month - 1, newParts.day)).toISOString().replace('.000Z', 'Z'),
+        };
+        delete results[escOld];
+        results[escNew] = moved;
+        updates[`students/${escKey}/exam_results/${escOld}`] = null;
+        updates[`students/${escKey}/exam_results/${escNew}`] = moved;
+      }
+    }
+
+    writeLsJson(LS_KEYS.STUDENTS, studentsCache);
+    writeLsJson(LS_KEYS.EXAM_COLUMNS, examColumnsCache);
+    if (rtdb && Object.keys(updates).length > 0) {
+      await update(ref(rtdb), updates);
+    }
+    return { status: 'success', success: true };
+  },
+
+  async deleteExam(data: { files?: string[]; header: string }) {
+    await ensureScorecardsRealtimeSync();
+    const files = Array.isArray(data.files) ? data.files : [];
+    const docId = headerToDocId(data.header);
+    const escDocId = docId ? escapeRtdbKey(docId) : '';
+    const updates: Record<string, any> = {};
+
+    for (const f of files) {
+      const cls = f.replace(/\.csv$/i, '').toUpperCase();
+      if (Array.isArray(examColumnsCache[cls])) {
+        examColumnsCache[cls] = examColumnsCache[cls].filter((h) => h !== data.header);
+        updates[`exam_columns/${cls}`] = examColumnsCache[cls];
+      }
+      if (escDocId) {
+        for (const [escKey, sData] of Object.entries(studentsCache || {})) {
+          if (!sData || normalizeClassFromKey(escKey, sData) !== cls) continue;
+          if (sData.exam_results && sData.exam_results[escDocId]) {
+            delete sData.exam_results[escDocId];
+            updates[`students/${escKey}/exam_results/${escDocId}`] = null;
+          }
+        }
+      }
+    }
+
+    writeLsJson(LS_KEYS.STUDENTS, studentsCache);
+    writeLsJson(LS_KEYS.EXAM_COLUMNS, examColumnsCache);
+    if (rtdb && Object.keys(updates).length > 0) {
+      await update(ref(rtdb), updates);
+    }
+    return { status: 'success', success: true };
+  },
+
+  async addStudent(file: string, name: string, phones: string[]) {
+    await ensureScorecardsRealtimeSync();
+    const cls = file.replace(/\.csv$/i, '').toUpperCase();
+    const cleanName = String(name || '').trim();
+    const phoneStr = (Array.isArray(phones) ? phones : [phones]).filter(Boolean).join(', ');
+    const key = `${cleanName}::${cls}`;
+    const escKey = escapeRtdbKey(key);
+    const studentObj = {
+      name: cleanName,
+      class: cls,
+      data_key: cls,
+      whatsapp: phoneStr,
+      group: 'UNASSIGNED',
+      exam_results: {},
+    };
+    studentsCache[escKey] = studentObj;
+    writeLsJson(LS_KEYS.STUDENTS, studentsCache);
+    if (rtdb) {
+      await set(ref(rtdb, `students/${escKey}`), studentObj);
+    }
+    return { status: 'success', success: true };
+  },
+
+  async renameStudent(data: { file: string; old_name: string; new_name: string }) {
+    await ensureScorecardsRealtimeSync();
+    const cls = data.file.replace(/\.csv$/i, '').toUpperCase();
+    const oldEscKey = escapeRtdbKey(`${data.old_name}::${cls}`);
+    const newEscKey = escapeRtdbKey(`${data.new_name.trim()}::${cls}`);
+    const existing = studentsCache[oldEscKey];
+    if (!existing) return { error: 'Student not found' };
+
+    const updated = { ...existing, name: data.new_name.trim(), class: cls, data_key: cls };
+    const updates: Record<string, any> = {};
+    if (oldEscKey !== newEscKey) {
+      delete studentsCache[oldEscKey];
+      updates[`students/${oldEscKey}`] = null;
+    }
+    studentsCache[newEscKey] = updated;
+    updates[`students/${newEscKey}`] = updated;
+
+    writeLsJson(LS_KEYS.STUDENTS, studentsCache);
+    if (rtdb) await update(ref(rtdb), updates);
+    return { status: 'success', success: true };
+  },
+
+  async deleteStudent(file: string, rowIndex: number) {
+    await ensureScorecardsRealtimeSync();
+    const { classStudents } = buildClassTable(file);
+    const st = classStudents[rowIndex];
+    if (!st) return { error: 'Student not found' };
+    delete studentsCache[st.escKey];
+    writeLsJson(LS_KEYS.STUDENTS, studentsCache);
+    if (rtdb) await remove(ref(rtdb, `students/${st.escKey}`));
+    return { status: 'success', success: true };
+  },
+
+  async moveStudent(sourceFile: string, rowIndex: number, targetFile: string) {
+    await ensureScorecardsRealtimeSync();
+    const { classStudents } = buildClassTable(sourceFile);
+    const st = classStudents[rowIndex];
+    if (!st) return { error: 'Student not found' };
+    const targetCls = targetFile.replace(/\.csv$/i, '').toUpperCase();
+    const newEscKey = escapeRtdbKey(`${st.data.name}::${targetCls}`);
+    const moved = { ...st.data, class: targetCls, data_key: targetCls };
+    delete studentsCache[st.escKey];
+    studentsCache[newEscKey] = moved;
+    writeLsJson(LS_KEYS.STUDENTS, studentsCache);
+    if (rtdb) {
+      await update(ref(rtdb), {
+        [`students/${st.escKey}`]: null,
+        [`students/${newEscKey}`]: moved,
+      });
+    }
+    return { status: 'success', success: true };
+  },
+
+  async createClass(name: string) {
+    await ensureScorecardsRealtimeSync();
+    const cls = String(name || '').trim().toUpperCase().replace(/\.CSV$/i, '');
+    if (!cls) return { error: 'Class name required' };
+    if (!examColumnsCache[cls]) examColumnsCache[cls] = [];
+    writeLsJson(LS_KEYS.EXAM_COLUMNS, examColumnsCache);
+    if (rtdb) await set(ref(rtdb, `exam_columns/${cls}`), examColumnsCache[cls]);
+    return { status: 'success', file: `${cls}.csv` };
+  },
+
+  async getSentStatus() {
+    await ensureScorecardsRealtimeSync();
+    return { sent: sentStatusCache || {} };
+  },
+
+  async toggleSentStatus(data: { file: string; rowIndex: number; colIndex: number; name?: string; header?: string; sent: boolean }) {
+    await ensureScorecardsRealtimeSync();
+    const k = escapeRtdbKey(`${data.file}::${data.rowIndex}::${data.colIndex}`);
+    if (data.sent) {
+      sentStatusCache[k] = true;
+    } else {
+      delete sentStatusCache[k];
+    }
+    writeLsJson(LS_KEYS.SENT_STATUS, sentStatusCache);
+    if (rtdb) {
+      await update(ref(rtdb, 'scorecard_sent_status'), { [k]: data.sent ? true : null });
+    }
+    return { status: 'success', sent: data.sent };
+  },
+
+  async getAnswerKeyJson(examHeader: string, baseClass = '') {
+    await ensureScorecardsRealtimeSync();
+    const cleanHeader = String(examHeader || '').trim();
+    const cleanClass = String(baseClass || '').trim().toUpperCase();
+    const exactKey = escapeRtdbKey(`${cleanHeader}::${cleanClass}`);
+    let found = answerKeysCache?.[exactKey];
+    if (!found) {
+      found = Object.values(answerKeysCache || {}).find(
+        (v: any) => v && v.exam_header === cleanHeader && (!cleanClass || !v.base_class || v.base_class === cleanClass)
+      ) || Object.values(answerKeysCache || {}).find((v: any) => v && v.exam_header === cleanHeader);
+    }
+    if (!found) return { success: false, found: false };
+    return { success: true, found: true, ...found };
+  },
+
+  async saveAnswerKeyJson(payload: any) {
+    await ensureScorecardsRealtimeSync();
+    const examHeader = String(payload.exam_header || '').trim();
+    const baseClass = String(payload.base_class || '').trim().toUpperCase();
+    const ak = typeof payload.answer_key === 'string' ? JSON.parse(payload.answer_key) : payload.answer_key;
+    let qCount = 0;
+    if (ak?.sets && typeof ak.sets === 'object') {
+      const firstSet: any = Object.values(ak.sets)[0];
+      qCount = Array.isArray(firstSet?.questions) ? firstSet.questions.length : 0;
+    } else if (Array.isArray(ak?.questions)) {
+      qCount = ak.questions.length;
+    }
+    const nowIso = new Date().toISOString();
+    const record = {
+      exam_header: examHeader,
+      base_class: baseClass,
+      date_str: payload.date_str || ak?.date || '',
+      subjects: payload.subjects || ak?.subjects || '',
+      max_score: String(payload.max_score || ak?.max_score || ''),
+      exam_type: payload.exam_type || ak?.exam_type || 'DAILY EXAMS',
+      question_count: qCount,
+      answer_key: ak,
+      updated_at: nowIso,
+    };
+    const rtdbKey = escapeRtdbKey(`${examHeader}::${baseClass}`);
+    answerKeysCache[rtdbKey] = record;
+    writeLsJson(LS_KEYS.ANSWER_KEYS, answerKeysCache);
+    if (rtdb) {
+      await update(ref(rtdb, `exam_answer_keys/${rtdbKey}`), record);
+    }
+    return { success: true, question_count: qCount };
+  },
+
+  async generateAnswerKeyJson(formData: FormData) {
+    const apiKey =
+      (typeof process !== 'undefined' && (process as any).env?.GEMINI_API_KEY) ||
+      import.meta.env.VITE_GEMINI_API_KEY ||
+      localStorage.getItem('aims_gemini_api_key') ||
+      '';
+    if (!apiKey) {
+      throw new Error('Gemini API key not configured. Set localStorage aims_gemini_api_key or VITE_GEMINI_API_KEY.');
+    }
+    const prompt = String(formData.get('prompt') || (window as any).AIMS_VALUATION_PROMPT || '');
+    const files = formData.getAll('files') as File[];
+    const parts: any[] = [{ text: prompt }];
+    for (const file of files) {
+      const buf = await file.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      parts.push({
+        inlineData: {
+          mimeType: file.type || 'application/pdf',
+          data: btoa(bin),
+        },
+      });
+    }
+    const ai = new GoogleGenAI({ apiKey });
+    const resp = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: [{ role: 'user', parts }],
+    });
+    const text = (resp.text || '').replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+    const parsed = JSON.parse(text);
+    const examHeader = String(formData.get('exam_header') || '').trim();
+    const baseClass = String(formData.get('base_class') || '').trim();
+    if (examHeader) {
+      await this.saveAnswerKeyJson({ exam_header: examHeader, base_class: baseClass, answer_key: parsed });
+    }
+    return { success: true, answer_key: parsed };
+  },
+
+  async matchAttendanceNames(file: string, students: Array<{ rowIndex: number; name: string; phone?: string }>) {
+    await ensureScorecardsRealtimeSync();
+    const attUsers = buildAttendanceUsersList();
+    const matches: Record<number, any> = {};
+    for (const st of students || []) {
+      matches[st.rowIndex] = matchStudentInAttendance(st.name, file, attUsers);
+    }
+    return { matches };
+  },
+
+  async getAttendanceCandidates(file: string, name: string) {
+    await ensureScorecardsRealtimeSync();
+    const baseBatch = getBaseBatch(file);
+    const q = cleanStr(name);
+    const candidates = buildAttendanceUsersList()
+      .filter((u) => !baseBatch || !u.dept || u.dept.toUpperCase() === baseBatch || u.dept === 'General')
+      .map((u) => ({
+        enroll: u.enroll,
+        name: u.name,
+        dept: u.dept,
+        contact: u.contact,
+        score: u.clean_name.includes(q) || q.includes(u.clean_name) ? 0.9 : 0.4,
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 25);
+    return { candidates };
+  },
+
+  async getAttendanceSheet(_date = '', departments: string[] = []) {
+    await ensureScorecardsRealtimeSync();
+    const users = buildAttendanceUsersList().filter(
+      (u) => departments.length === 0 || departments.includes(u.dept.toUpperCase())
+    );
+    return { users, records: [] };
+  },
+
+  async getImprovementStudents(className = '') {
+    await ensureScorecardsRealtimeSync();
+    const list = Object.values(impStudentsCache || {}).filter(
+      (s: any) => !className || String(s.class || '').toUpperCase() === className.toUpperCase()
+    );
+    return { students: list };
+  },
+
+  async updateImprovementStudent(data: any) {
+    await ensureScorecardsRealtimeSync();
+    const k = escapeRtdbKey(`${data.clean_name || data.name}::${data.class || ''}`);
+    impStudentsCache[k] = data;
+    writeLsJson(LS_KEYS.IMP_STUDENTS, impStudentsCache);
+    if (rtdb) await set(ref(rtdb, `improvement_students/${k}`), data);
+    return { status: 'success', success: true };
+  },
+
+  async deleteImprovementStudent(data: any) {
+    await ensureScorecardsRealtimeSync();
+    const k = escapeRtdbKey(`${data.clean_name || data.name}::${data.class || ''}`);
+    delete impStudentsCache[k];
+    writeLsJson(LS_KEYS.IMP_STUDENTS, impStudentsCache);
+    if (rtdb) await remove(ref(rtdb, `improvement_students/${k}`));
+    return { status: 'success', success: true };
+  },
+
+  async getImprovementConfig() {
+    await ensureScorecardsRealtimeSync();
+    return impConfigCache || { header: '', scores: {} };
+  },
+
+  async getWhatsAppConfig() {
+    return { whatsapp_mode: 'web' };
+  },
+
+  async getContactsPreview(file: string) {
+    const { rows } = buildClassTable(file);
+    return {
+      contacts: rows.map((r) => ({ name: r[1], phone: r[2] })).filter((c) => c.name),
+    };
+  },
+
+  exportContactsVcfUrl(file: string) {
+    const { rows } = buildClassTable(file);
+    const cls = file.replace(/\.csv$/i, '').toUpperCase();
+    const vcf = rows
+      .filter((r) => r[1] && r[2])
+      .map((r) => `BEGIN:VCARD\nVERSION:3.0\nFN:${cls} ${r[1]}\nTEL;TYPE=CELL:${r[2].split(',')[0].trim()}\nEND:VCARD`)
+      .join('\n');
+    return 'data:text/vcard;charset=utf-8,' + encodeURIComponent(vcf);
+  },
+
+  // Desktop WhatsApp/copy helpers adapted gracefully for web hosting
+  async copyScorecard(data: any) {
+    const text = `${data.name || ''} (${data.class || ''}) — ${data.header || ''}: ${data.score ?? ''}`;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {}
+    return { status: 'success' };
+  },
+
+  async startAutomation() {
+    return { status: 'unavailable', message: 'WhatsApp desktop automation runs on the local AUTO TEXT desktop app.' };
+  },
+  async pollTask() { return { status: 'idle' }; },
+  async cancelAutomation() { return { status: 'cancelled' }; },
+  async skipAutomation() { return { status: 'skipped' }; },
+  async calibrateAutomation() { return { status: 'unavailable' }; },
+};
