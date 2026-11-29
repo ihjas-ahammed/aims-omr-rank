@@ -3851,7 +3851,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
 
                     {/* Active Question(s) Details OR Ready-to-Save Banner */}
                     {apCurrentStep && apCurrentStep.isGroup ? (
-                        <Box sx={{ p: 1.25, bgcolor: '#ffffff', borderRadius: '8px', border: '1px solid rgba(124,58,237,0.2)', display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                        <Box key={`ap-group-${apSetKey}-${apQuestionIdx}`} sx={{ p: 1.25, bgcolor: '#ffffff', borderRadius: '8px', border: '1px solid rgba(124,58,237,0.2)', display: 'flex', flexDirection: 'column', gap: 0.75 }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                                 <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#6d28d9' }}>
                                     {apCurrentStep.label} (1-Mark Group · {apCurrentStep.questions.length} Qs)
@@ -3866,7 +3866,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 0.5 }}>
                                 {apCurrentStep.questions.map((gq, gIdx) => (
                                     <Box
-                                        key={gIdx}
+                                        key={`${apSetKey}-${apQuestionIdx}-${gIdx}`}
                                         sx={{
                                             px: 0.75,
                                             py: 0.4,
@@ -3892,7 +3892,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             </Box>
                         </Box>
                     ) : apCurrentQ ? (
-                        <Box sx={{ p: 1.25, bgcolor: '#ffffff', borderRadius: '8px', border: '1px solid rgba(124,58,237,0.2)', display: 'flex', flexDirection: 'column', gap: 0.6 }}>
+                        <Box key={`ap-q-${apSetKey}-${apQuestionIdx}`} sx={{ p: 1.25, bgcolor: '#ffffff', borderRadius: '8px', border: '1px solid rgba(124,58,237,0.2)', display: 'flex', flexDirection: 'column', gap: 0.6 }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.75 }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
                                     <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#6d28d9' }}>

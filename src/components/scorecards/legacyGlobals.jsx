@@ -120,12 +120,12 @@ RULES:
 3. Extract EVERY question in full so the PDF does not need to be stored separately:
    - "q_no": Question number/label (e.g. "1", "2a").
    - "subject": Full subject name for this question.
-   - "question": Full question text (use standard LaTeX $...$ for math/science formulas; describe any diagram/table concisely).
+   - "question": Full question text (use standard MathJax LaTeX $...$ for inline math/science/chemical formulas and $$...$$ for display equations; properly escape backslashes in JSON like \\frac).
    - "type": "mcq" | "short_answer" | "long_answer" | "numerical" | "true_false" | "fill_blank".
-   - "options": Array of option strings if MCQ, else [].
-   - "answer": Exact correct option or final answer.
+   - "options": Array of option strings if MCQ (use MathJax $...$ where needed), else [].
+   - "answer": Exact correct option or final answer (use MathJax LaTeX $...$ for formulas/units/expressions).
    - "marks": Numeric max marks for this question.
-   - "valuation_scheme": Step-by-step marking breakdown / key points for awarding marks (array of {"step": "...", "marks": number} or concise rubric string).
+   - "valuation_scheme": Step-by-step marking breakdown / key points for awarding marks (array of {"step": "...", "marks": number} or concise rubric string; use MathJax LaTeX $...$ inside every "step" for formulas/equations/symbols).
    - "topic": Chapter or topic name.
 
 OUTPUT SCHEMA (strict JSON only):
