@@ -80,3 +80,9 @@ Data in Realtime Database `note_checking/{enrollNumber}` = `{name, batch, update
 ## Backups
 
 Full Realtime Database exports go in `backups/` (gitignored, contains student data): `curl "https://aims-plus-evaluation-default-rtdb.asia-southeast1.firebasedatabase.app/.json?print=pretty"`. Latest: `backups/rtdb_aims-plus-evaluation_2026-11-22_152118.json` (43 MB), taken before the note-checking PDF/ideal/voice update. Firestore is not included. RTDB rules are open (`.read`/`.write` true), so take a backup before any bulk write.
+
+## Mandatory Cross-Repo Sync, GitHub & Chrome Verification Rules
+
+- **Keep `aims-omr-rank` and `aims-desktop-apps` (`AUTO TEXT` & `AIMS-ATTANDENCE`) in sync:** Whenever `aims-omr-rank` (such as `/scorecards`, Firebase RTDB schemas, answer keys, or attendance syncing) is updated, update `aims-desktop-apps` (`AUTO TEXT` and `AIMS-ATTANDENCE`) to match — and vice versa whenever `AUTO TEXT` or `AIMS-ATTANDENCE` is updated.
+- **Auto-sync GitHub to latest:** Always `git pull` on both `aims-omr-rank` and `aims-desktop-apps` before starting work, and automatically `git add`, `git commit`, and `git push` directly to `main` after every update (plus `firebase deploy --only hosting` for `aims-omr-rank` when web changes are ready).
+- **Mandatory Google Chrome Screenshot Verification:** Every UI/web update MUST be verified in Google Chrome (live or headless Chrome via CDP) by confirming zero runtime/console errors and capturing and inspecting an actual screenshot of the rendered page before finishing or publishing.
