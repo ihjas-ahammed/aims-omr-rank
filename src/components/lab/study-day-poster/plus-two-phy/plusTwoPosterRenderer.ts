@@ -16,6 +16,7 @@ import {
 import { PHY_HERO, PHY_ICONS } from "./phyIcons";
 import { MATH_ICONS } from "./mathIcons";
 import { CHEM_ICONS } from "./chemIcons";
+import { PLUS_TWO_BIO_ICONS } from "./bioIcons";
 import {
   isExamDay,
   type PlusTwoChapter,
@@ -40,6 +41,7 @@ export async function loadPlusTwoIcons(): Promise<Record<string, IconImage>> {
     ...Object.entries(PHY_ICONS),
     ...Object.entries(MATH_ICONS),
     ...Object.entries(CHEM_ICONS),
+    ...Object.entries(PLUS_TWO_BIO_ICONS),
     ["phy_hero", PHY_HERO],
   ];
   const loaded = await Promise.all(

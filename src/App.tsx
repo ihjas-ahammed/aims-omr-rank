@@ -365,7 +365,11 @@ function resolveInitialView(): ViewState {
     path === '/study-day-poster/plus-two-phy3/' ||
     path === '/study-day-posters/plus2-chem' ||
     path === '/study-day-posters/plus2-chem/' ||
-    path === '/study-day-poster/plus2-chem'
+    path === '/study-day-poster/plus2-chem' ||
+    path === '/study-day-posters/plus2-bio' ||
+    path === '/study-day-posters/plus2-bio/' ||
+    path === '/study-day-poster/plus2-bio' ||
+    path === '/study-day-poster/plus2-bio/'
   ) {
     return 'plus-two-phy-poster';
   }

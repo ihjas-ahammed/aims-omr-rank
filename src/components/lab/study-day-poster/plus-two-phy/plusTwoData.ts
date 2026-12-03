@@ -1,6 +1,7 @@
 import { PHY_CYCLE_LABEL, PHY_TIMETABLE } from './phyData';
 import { MATH_CYCLE_LABEL, MATH_TIMETABLE } from './mathData';
 import { CHEM_CYCLE_LABEL, CHEM_TIMETABLE } from './chemData';
+import { BIO_CYCLE_LABEL, BIO_TIMETABLE } from './bioData';
 
 // Plus Two study schedule: one subject per week (a "cycle"), a chapter or two per day and an exam on the last day.
 
@@ -62,6 +63,14 @@ export const PLUS_TWO_CYCLES: PlusTwoCycle[] = [
     tint: '#f1e9fd',
     examIcon: 'chem_exam',
     days: CHEM_TIMETABLE
+  },
+  {
+    subject: 'BIOLOGY',
+    label: BIO_CYCLE_LABEL,
+    accent: '#0f766e',
+    tint: '#dcf5ee',
+    examIcon: 'plus2_bio_exam',
+    days: BIO_TIMETABLE
   }
 ];
 
