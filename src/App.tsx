@@ -47,6 +47,8 @@ import AimsRevisionPoster from './components/lab/study-day-poster/aims/AimsRevis
 import CsDayPoster from './components/lab/study-day-poster/cs/CsDayPoster';
 import FyugTimetable from './components/lab/study-day-poster/fyug/FyugTimetable';
 import PlusTwoPhyPoster from './components/lab/study-day-poster/plus-two-phy/PlusTwoPhyPoster';
+import AimsPlusImprovementScore from './components/lab/improvement-score/AimsPlusImprovementScore';
+import AimsPlusImprovementScoreAdmin from './components/lab/improvement-score/AimsPlusImprovementScoreAdmin';
 
 import { 
   ExamDashboard, 
@@ -91,7 +93,7 @@ const DEFAULT_ANSWER_KEY = `{
 
 const DEFAULT_TOPIC_MAPPING = `Here is the classification of the questions by chapter and specific topic based on the NCERT Class 12 Physics syllabus:\n\n### **Chapter 4: Moving Charges and Magnetism**\n*   **Magnetic Force on a Charge:** Q1, Q2\n*   **Biot-Savart Law:** Q3\n*   **Magnetic Field due to a Straight Wire:** Q4\n*   **Magnetic Field due to a Circular Current Loop:** Q5\n*   **The Solenoid (Ampere’s Circuital Law):** Q6\n*   **Force between Two Parallel Currents:** Q7\n*   **Moving Coil Galvanometer (Conversion to Voltmeter):** Q8\n\n### **Chapter 5: Magnetism and Matter**\n*   **The Magnetic Dipole (Magnetic Moment):** Q9\n*   **The Bar Magnet (Axial and Equatorial Fields):** Q10\n*   **Magnetic Dipole in a Uniform Magnetic Field (Potential Energy):** Q11\n*   **Magnetic Properties of Materials (Curie’s Law & Transitions):** Q12, Q13\n\n### **Chapter 6: Electromagnetic Induction (EMI)**\n*   **Magnetic Flux:** Q14, Q15\n*   **Faraday’s and Lenz’s Law (Induced EMF & Charge):** Q16, Q17\n*   **Motional Electromotive Force:** Q18, Q19, Q20\n*   **Eddy Currents:** Q21\n*   **Mutual Induction:** Q22\n*   **AC Generator (Peak EMF):** Q23\n\n### **Chapter 7: Alternating Current**\n*   **AC Voltage Applied to a Series LR Circuit (Impedance & Inductance):** Q24\n*   **Transformers:** Q25`;
 
-type ViewState = 'home' | 'ranklist' | 'detail' | 'printableRanklist' | 'lab' | 'lab-crop' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-qp-maker' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-descriptive' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'note-checking' | 'scorecards' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'plus-two-phy-poster';
+type ViewState = 'home' | 'ranklist' | 'detail' | 'printableRanklist' | 'lab' | 'lab-crop' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-qp-maker' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-descriptive' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'note-checking' | 'scorecards' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'plus-two-phy-poster' | 'improvement-score' | 'improvement-score-admin';
 
 // Parse /aims-present/<mode>/<id> from a pathname. Returns null if it isn't a presenter route.
 function parsePresentRoute(pathname: string): { mode: 'control' | 'view' | 'dashboard'; id: string | null } | null {
@@ -240,6 +242,10 @@ export function getPathForView(view: ViewState): string {
       return '/fyug-timetable';
     case 'plus-two-phy-poster':
       return '/study-day-posters/plus-two-phy3';
+    case 'improvement-score':
+      return '/improvement-score';
+    case 'improvement-score-admin':
+      return '/improvement-score/admin';
     case 'ranklist':
       return '/ranklist';
     case 'detail':
@@ -376,6 +382,19 @@ function resolveInitialView(): ViewState {
 
   if (path === '/fyug-timetable' || path === '/fyug-timetable/' || path === '/fyug-timetable/topics' || path === '/fyug-timetable/topics/') {
     return 'fyug-timetable';
+  }
+
+  if (
+    path === '/improvement-score/admin' ||
+    path === '/improvement-score/admin/' ||
+    path === '/admin/improvement-score' ||
+    path === '/admin/improvement-score/'
+  ) {
+    return 'improvement-score-admin';
+  }
+
+  if (path === '/improvement-score' || path === '/improvement-score/') {
+    return 'improvement-score';
   }
 
   if (path === '/study-day-poster/cs2' || path === '/study-day-poster/cs2/') {
@@ -1378,7 +1397,9 @@ export default function App() {
     view === 'study-day-poster-aims' ||
     view === 'study-day-poster-cs' ||
     view === 'fyug-timetable' ||
-    view === 'plus-two-phy-poster';
+    view === 'plus-two-phy-poster' ||
+    view === 'improvement-score' ||
+    view === 'improvement-score-admin';
 
   if (view === 'note-checking') {
     return <NoteCheckingGate onBack={() => navigateToView('lab')} />;
@@ -1390,6 +1411,14 @@ export default function App() {
 
   if (view === 'atd') {
     return <AttendancePage />;
+  }
+
+  if (view === 'improvement-score-admin') {
+    return <AimsPlusImprovementScoreAdmin onBack={() => navigateToView('lab')} />;
+  }
+
+  if (view === 'improvement-score') {
+    return <AimsPlusImprovementScore />;
   }
 
   if (view === 'plus-two-phy-poster') {

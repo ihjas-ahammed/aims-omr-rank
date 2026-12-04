@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aims-plus-pwa-v9';
+const CACHE_NAME = 'aims-plus-pwa-v10';
 const STATIC_ASSETS = [
   '/manifest.json',
   '/app_icon.png',
@@ -39,6 +39,12 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const requestUrl = event.request.url || '';
   if (!requestUrl.startsWith('http://') && !requestUrl.startsWith('https://')) return;
+  // Never intercept cross-origin requests (e.g. Firestore WebChannel / Google APIs)
+  try {
+    if (new URL(requestUrl).origin !== self.location.origin) return;
+  } catch {
+    return;
+  }
 
   // 1. Navigation requests (HTML pages): ALWAYS NETWORK FIRST.
   // Never serve stale HTML from cache when network is online so new updates reflect immediately!

@@ -78,6 +78,11 @@ service cloud.firestore {
     match /plusone_study_progress/{docId} {
       allow read, write: if true;
     }
+
+    // Aims Plus Improvement Score
+    match /improvementScores/{docId} {
+      allow read, write: if true;
+    }
   }
 }
 
