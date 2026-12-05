@@ -35,6 +35,13 @@ window.Attendance = function Attendance() {
     const [scanModalOpen, setScanModalOpen] = useState(false);
     const [ipModalOpen, setIpModalOpen] = useState(false);
     const [printModalOpen, setPrintModalOpen] = useState(false);
+    const [printDate, setPrintDate] = useState(() => new Date().toISOString().split('T')[0]);
+    const [printClasses, setPrintClasses] = useState([]);
+    const [printOrientation, setPrintOrientation] = useState('portrait');
+    const [printColumns, setPrintColumns] = useState(3);
+    const [printStatusFilter, setPrintStatusFilter] = useState('all'); // 'all' | 'present_only' | 'absent_only' | 'unified_az'
+    const [printSheetData, setPrintSheetData] = useState(null);
+    const [printSheetLoading, setPrintSheetLoading] = useState(false);
     const [copyModalOpen, setCopyModalOpen] = useState(false);
     const [copyTargetDept, setCopyTargetDept] = useState('All');
     const [copyFilterStatus, setCopyFilterStatus] = useState('All'); // 'All', 'Present', 'Absent'
@@ -117,27 +124,89 @@ window.Attendance = function Attendance() {
         }
     };
 
+    const livePollRef = useRef({});
+    livePollRef.current = {
+        subTab, sheetViewMode, sheetDate, sheetDept, excludeGeneral,
+        logsDateFrom, logsDateTo, logsDept, logsSearch, logsPage, logsPerPage
+    };
+
     useEffect(() => {
         fetchGlobalData();
-        const interval = setInterval(fetchGlobalData, 15000);
+        const interval = setInterval(() => {
+            fetchGlobalData();
+            const cur = livePollRef.current;
+            if (cur.subTab === 0 || (cur.subTab === 1 && cur.sheetViewMode === 'sheet')) {
+                fetchSheet(true);
+            } else if (cur.subTab === 2) {
+                fetchLogs(true);
+            }
+        }, 3000);
         return () => clearInterval(interval);
     }, []);
 
     // --- Fetch Attendance Sheet ---
-    const fetchSheet = async () => {
-        setSheetLoading(true);
+    const fetchSheet = async (silent = false) => {
+        if (!silent) setSheetLoading(true);
         try {
-            const depts = (sheetDept && sheetDept !== 'All') ? [sheetDept] : [];
-            const res = await api.getAttendanceSheet(sheetDate, depts, excludeGeneral);
+            const cur = livePollRef.current;
+            const dDate = cur.sheetDate || sheetDate;
+            const dDept = cur.sheetDept !== undefined ? cur.sheetDept : sheetDept;
+            const dExcl = cur.excludeGeneral !== undefined ? cur.excludeGeneral : excludeGeneral;
+            const depts = (dDept && dDept !== 'All') ? [dDept] : [];
+            const res = await api.getAttendanceSheet(dDate, depts, dExcl);
             if (res.success) {
                 setSheetData(res);
             }
         } catch (e) {
-            console.error('Error loading attendance sheet:', e);
+            if (!silent) console.error('Error loading attendance sheet:', e);
         } finally {
-            setSheetLoading(false);
+            if (!silent) setSheetLoading(false);
         }
     };
+
+    // --- Fetch Print Modal Classwise Sheet (AIMS-ATTANDENCE Style) ---
+    const fetchPrintSheet = async (targetDate, targetClasses) => {
+        if (!targetClasses || targetClasses.length === 0) {
+            setPrintSheetData(null);
+            return;
+        }
+        setPrintSheetLoading(true);
+        try {
+            const includeGeneral = targetClasses.includes('General');
+            const res = await api.getAttendanceSheet(targetDate, targetClasses, !includeGeneral);
+            if (res.success) {
+                setPrintSheetData(res);
+            }
+        } catch (e) {
+            console.error('Error loading print attendance sheet:', e);
+        } finally {
+            setPrintSheetLoading(false);
+        }
+    };
+
+    const openClasswisePrintModal = (deptOverride = null) => {
+        const activeDepts = (departments || []).filter(d => d.department !== 'General').map(d => d.department);
+        let initClasses = [];
+        if (deptOverride && deptOverride !== 'All') {
+            initClasses = [deptOverride];
+        } else if (sheetDept && sheetDept !== 'All') {
+            initClasses = [sheetDept];
+        } else {
+            initClasses = activeDepts.length > 0 ? activeDepts : (sheetData?.classes || []).map(c => c.department);
+        }
+        const targetDate = sheetDate || todayStr;
+        setPrintDate(targetDate);
+        setPrintClasses(initClasses);
+        setPrintOrientation('portrait');
+        setPrintModalOpen(true);
+        fetchPrintSheet(targetDate, initClasses);
+    };
+
+    useEffect(() => {
+        if (printModalOpen) {
+            fetchPrintSheet(printDate, printClasses);
+        }
+    }, [printDate, printClasses, printModalOpen]);
 
     // --- Fetch Exam Absentees (Present on Biometric, Missing Exam Score) ---
     const fetchExamAbsentees = async () => {
@@ -168,25 +237,26 @@ window.Attendance = function Attendance() {
     }, [sheetDate, sheetDept, excludeGeneral, subTab, sheetViewMode]);
 
     // --- Fetch Logs ---
-    const fetchLogs = async () => {
-        setLogsLoading(true);
+    const fetchLogs = async (silent = false) => {
+        if (!silent) setLogsLoading(true);
         try {
+            const cur = livePollRef.current;
             const res = await api.getAttendanceLogs({
-                date_from: logsDateFrom,
-                date_to: logsDateTo,
-                department: logsDept,
-                search: logsSearch,
-                page: logsPage + 1,
-                per_page: logsPerPage
+                date_from: cur.logsDateFrom ?? logsDateFrom,
+                date_to: cur.logsDateTo ?? logsDateTo,
+                department: cur.logsDept ?? logsDept,
+                search: cur.logsSearch ?? logsSearch,
+                page: (cur.logsPage ?? logsPage) + 1,
+                per_page: cur.logsPerPage ?? logsPerPage
             });
             if (res.success) {
                 setLogs(res.logs || []);
                 setLogsTotal(res.total || 0);
             }
         } catch (e) {
-            console.error('Error fetching logs:', e);
+            if (!silent) console.error('Error fetching logs:', e);
         } finally {
-            setLogsLoading(false);
+            if (!silent) setLogsLoading(false);
         }
     };
 
@@ -587,6 +657,307 @@ window.Attendance = function Attendance() {
         });
     }, [previewStudents, copyUppercase, copyIncludeNumbers]);
 
+    // --- Fast Synchronous Portal Print Engine (Works in Chrome, Edge, & WebView2; Zero React/MUI Layout Lag) ---
+    const triggerFastPrint = (bodyHtml, orientation = 'portrait', extraCss = '') => {
+        const pageOrient = orientation === 'landscape' ? 'landscape' : 'portrait';
+        let styleEl = document.getElementById('aims-print-portal-style');
+        if (!styleEl) {
+            styleEl = document.createElement('style');
+            styleEl.id = 'aims-print-portal-style';
+            document.head.appendChild(styleEl);
+        }
+        styleEl.textContent = `
+          #aims-print-portal { display: none; }
+          @media print {
+            @page { size: A4 ${pageOrient}; margin: 5mm 6mm; }
+            body.printing-attendance > *:not(#aims-print-portal) {
+              display: none !important;
+            }
+            body.printing-attendance #aims-print-portal {
+              display: block !important;
+              width: 100% !important;
+              background: #ffffff !important;
+              color: #000000 !important;
+              font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+              font-size: 7.5pt;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            #aims-print-portal .print-sheet-header {
+              display: flex; justify-content: space-between; align-items: center;
+              border-bottom: 1.5px solid #0f172a; padding-bottom: 0.35rem; margin-bottom: 0.55rem;
+              page-break-after: avoid; break-after: avoid;
+            }
+            #aims-print-portal .print-institution { font-size: 1.05rem; font-weight: 800; letter-spacing: -0.3px; text-transform: uppercase; color: #0f172a; line-height: 1.1; }
+            #aims-print-portal .print-report-title { font-size: 0.78rem; font-weight: 700; color: #475569; }
+            #aims-print-portal .print-meta-summary { display: flex; gap: 0.75rem; font-size: 0.76rem; font-weight: 600; color: #334155; }
+            #aims-print-portal .print-class-block {
+              border: 1px solid #475569; border-radius: 3px; margin-bottom: 2.5mm;
+              page-break-inside: auto; break-inside: auto; overflow: hidden;
+            }
+            #aims-print-portal .print-class-header {
+              background: #ffffff; color: #000000; border-bottom: 1px solid #475569;
+              padding: 1.5mm 2.5mm; display: flex; justify-content: space-between; align-items: center;
+              font-weight: 700; font-size: 7.5pt; page-break-after: avoid; break-after: avoid;
+            }
+            #aims-print-portal .print-class-stats { font-size: 7.2pt; font-weight: 600; color: #0f172a; }
+            #aims-print-portal .print-subgroup-header {
+              display: flex; align-items: center; padding: 0.8mm 1.5mm; font-size: 7pt; font-weight: 800;
+              letter-spacing: 0.5px; text-transform: uppercase; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+              background: #f1f5f9; page-break-after: avoid; break-after: avoid;
+              -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+            }
+            #aims-print-portal .print-subgroup-header.present { color: #15803d; background: #f0fdf4; border-color: #bbf7d0; }
+            #aims-print-portal .print-subgroup-header.absent { color: #b91c1c; background: #fef2f2; border-color: #fecaca; margin-top: 1mm; }
+            #aims-print-portal .print-three-col-grid {
+              display: grid; grid-template-columns: repeat(var(--print-columns, 3), 1fr);
+              gap: 1.5mm; padding: 1.2mm; background: #ffffff; width: 100%; align-items: start;
+            }
+            #aims-print-portal .print-column { display: flex; flex-direction: column; gap: 0.8mm; min-width: 0; }
+            #aims-print-portal .print-student-item {
+              display: flex; align-items: center; justify-content: space-between;
+              padding: 0.5mm 1mm; border-radius: 2px; font-size: 6.8pt;
+              border-bottom: 1px solid #cbd5e1; background: transparent; gap: 0.3rem;
+              line-height: 1.15; overflow: hidden; page-break-inside: avoid; break-inside: avoid;
+            }
+            #aims-print-portal .print-student-item.present { border-left: 2.2px solid #16a34a; }
+            #aims-print-portal .print-student-item.absent { border-left: 2.2px solid #dc2626; background: #fff8f8; }
+            #aims-print-portal .print-student-id { font-weight: 700; font-family: monospace; font-size: 7pt; color: #475569; min-width: 24px; flex-shrink: 0; }
+            #aims-print-portal .print-student-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0f172a; }
+            #aims-print-portal .print-student-status { font-size: 6.5pt; font-weight: 800; padding: 0.04rem 0.25rem; border-radius: 3px; flex-shrink: 0; min-width: 14px; text-align: center; line-height: 1.2; }
+            #aims-print-portal .print-student-status.status-p { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+            #aims-print-portal .print-student-status.status-a { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+            #aims-print-portal .no-print { display: none !important; }
+            #aims-print-portal table.normal-print-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+            #aims-print-portal table.normal-print-table th, #aims-print-portal table.normal-print-table td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; }
+            #aims-print-portal table.normal-print-table th { background: #f1f5f9; font-weight: 800; }
+            ${extraCss}
+          }
+        `;
+
+        let portal = document.getElementById('aims-print-portal');
+        if (!portal) {
+            portal = document.createElement('div');
+            portal.id = 'aims-print-portal';
+            document.body.appendChild(portal);
+        }
+        portal.style.setProperty('--print-columns', String(printColumns || 3));
+        portal.innerHTML = bodyHtml;
+
+        document.body.classList.add('printing-attendance');
+        const cleanup = () => {
+            document.body.classList.remove('printing-attendance');
+            if (portal) portal.innerHTML = '';
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        window.print();
+        setTimeout(cleanup, 3000);
+    };
+
+    const escapePrintHtml = (str) => {
+        if (str === undefined || str === null) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    };
+
+    const sortStudentsAZ = (a, b) => {
+        const nameA = (a.display_name || a.name || '').trim().toLowerCase();
+        const nameB = (b.display_name || b.name || '').trim().toLowerCase();
+        if (nameA < nameB) return -1;
+        if (nameA > nameB) return 1;
+        return (parseInt(a.enroll_number, 10) || 0) - (parseInt(b.enroll_number, 10) || 0);
+    };
+
+    const chunkIntoColumns = (items, numCols = 3) => {
+        if (!items || items.length === 0) return [];
+        const cols = [];
+        let start = 0;
+        for (let i = 0; i < numCols; i++) {
+            const remainingItems = items.length - start;
+            const remainingCols = numCols - i;
+            const count = Math.ceil(remainingItems / remainingCols);
+            cols.push(items.slice(start, start + count));
+            start += count;
+        }
+        return cols;
+    };
+
+    const renderSubgroupHtmlString = (title, students, statusType, numCols) => {
+        if (!students || students.length === 0) {
+            if (statusType === 'absent') {
+                return `<div class="print-subgroup-header absent" style="background:#f0fdf4; border-color:#bbf7d0; color:#15803d"><span>ABSENT (0) — None (100% Attendance)</span></div>`;
+            }
+            if (statusType === 'present') {
+                return `<div class="print-subgroup-header present" style="background:#fef2f2; border-color:#fecaca; color:#b91c1c"><span>PRESENT (0) — No Attendance Punches</span></div>`;
+            }
+            return '';
+        }
+        const columns = chunkIntoColumns(students, numCols);
+        const headerClass = statusType === 'present' ? 'present' : (statusType === 'absent' ? 'absent' : '');
+        return `
+          <div class="print-subgroup-header ${headerClass}">
+            <span>${escapePrintHtml(title.toUpperCase())} (${students.length})</span>
+          </div>
+          <div class="print-three-col-grid" style="--print-columns:${numCols}">
+            ${columns.map(col => `
+              <div class="print-column">
+                ${col.map(s => {
+                    const isPresent = s.is_present == 1 || s.status === 'P' || s.status === 'Present';
+                    return `
+                      <div class="print-student-item ${isPresent ? 'present' : 'absent'}">
+                        <span class="print-student-id">#${escapePrintHtml(s.enroll_number)}</span>
+                        <span class="print-student-name">${escapePrintHtml(s.display_name || s.name)}</span>
+                        <span class="print-student-status ${isPresent ? 'status-p' : 'status-a'}">${isPresent ? 'P' : 'A'}</span>
+                      </div>
+                    `;
+                }).join('')}
+              </div>
+            `).join('')}
+          </div>
+        `;
+    };
+
+    const handlePrintClasswise = () => {
+        const data = printSheetData || sheetData;
+        if (!data) return;
+        const numCols = Math.min(6, Math.max(1, parseInt(printColumns, 10) || 3));
+        let html = `
+          <div class="print-sheet-header">
+            <div>
+              <div class="print-institution">AIMS LEARNING / AIMS PLUS</div>
+              <div class="print-report-title">Daily Attendance Report — <strong>${escapePrintHtml(data.formatted_date || printDate)}</strong></div>
+            </div>
+            <div class="print-meta-summary">
+              <div>Enrolled: <strong>${data.total_students || 0}</strong></div>
+              <div>Present: <strong style="color:#15803d">${data.total_present || 0}</strong> (${data.overall_percentage || 0}%)</div>
+              <div>Absent: <strong style="color:#b91c1c">${data.total_absent || 0}</strong></div>
+            </div>
+          </div>
+        `;
+        (data.classes || []).forEach(c => {
+            const presentList = (c.present_students || []).slice().sort(sortStudentsAZ);
+            const absentList = (c.absent_students || []).slice().sort(sortStudentsAZ);
+            html += `
+              <div class="print-class-block">
+                <div class="print-class-header">
+                  <div>CLASS ${escapePrintHtml((c.department || '').toUpperCase())}</div>
+                  <div class="print-class-stats">
+                    Present: <strong>${c.present_count}</strong> / Absent: <strong>${c.absent_count}</strong> (Total: ${c.total}) — <strong>${c.present_percentage}%</strong>
+                  </div>
+                </div>
+            `;
+            if (printStatusFilter === 'present_only') {
+                html += renderSubgroupHtmlString('Present', presentList, 'present', numCols);
+            } else if (printStatusFilter === 'absent_only') {
+                html += renderSubgroupHtmlString('Absent', absentList, 'absent', numCols);
+            } else if (printStatusFilter === 'unified_az') {
+                const unified = (c.all_students || [...presentList, ...absentList]).slice().sort(sortStudentsAZ);
+                html += renderSubgroupHtmlString('All Students (A-Z)', unified, 'unified', numCols);
+            } else {
+                html += renderSubgroupHtmlString('Present', presentList, 'present', numCols);
+                html += renderSubgroupHtmlString('Absent', absentList, 'absent', numCols);
+            }
+            html += `</div>`;
+        });
+        triggerFastPrint(html, printOrientation);
+    };
+
+    const handlePrintNormal = () => {
+        const data = printSheetData || sheetData;
+        let rows = [];
+        if (data?.attendance) {
+            rows = data.attendance;
+        } else if (data?.classes) {
+            data.classes.forEach(c => {
+                (c.all_students || [...(c.present_students || []), ...(c.absent_students || [])]).forEach(s => {
+                    rows.push({
+                        enroll_number: s.enroll_number,
+                        name: s.display_name || s.name,
+                        department: s.department || c.department,
+                        status: (s.is_present == 1 || s.status === 'P' || s.status === 'Present') ? 'Present' : 'Absent',
+                        first_in: s.first_in || s.in_time || '—',
+                        last_out: s.last_out || s.out_time || '—'
+                    });
+                });
+            });
+        }
+        if (printStatusFilter === 'present_only') {
+            rows = rows.filter(r => r.status === 'Present');
+        } else if (printStatusFilter === 'absent_only') {
+            rows = rows.filter(r => r.status !== 'Present');
+        }
+        const batchLabel = printClasses.length === 0 ? 'All Batches' : printClasses.join(', ');
+        const html = `
+          <div style="text-align:center; padding-bottom:10px; margin-bottom:10px; border-bottom:2px solid #1a1714;">
+            <div style="font-size:18px; font-weight:900; letter-spacing:-0.5px;">AIMS</div>
+            <div style="font-size:12px; font-weight:700; color:#059669; margin-top:2px;">DAILY BIOMETRIC ATTENDANCE REPORT</div>
+            <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:11px; font-weight:600;">
+              <span><strong>Date:</strong> ${escapePrintHtml(data?.formatted_date || printDate)}</span>
+              <span><strong>Batch:</strong> ${escapePrintHtml(batchLabel)}</span>
+              <span><strong>Present:</strong> ${data?.total_present || 0} / ${data?.total_students || rows.length}</span>
+            </div>
+          </div>
+          <table class="normal-print-table">
+            <thead>
+              <tr>
+                <th>#</th><th>ID</th><th>Student Name</th><th>Batch</th><th style="text-align:center">Status</th><th>First IN</th><th>Last OUT</th><th style="width:90px">Signature</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((r, idx) => `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td style="font-family:monospace; font-weight:700;">${escapePrintHtml(r.enroll_number)}</td>
+                  <td style="font-weight:700;">${escapePrintHtml(r.name)}</td>
+                  <td>${escapePrintHtml(r.department)}</td>
+                  <td style="text-align:center; font-weight:800; color:${r.status === 'Present' ? '#047857' : '#b91c1c'};">${escapePrintHtml(r.status)}</td>
+                  <td style="font-family:monospace;">${escapePrintHtml(r.first_in || '—')}</td>
+                  <td style="font-family:monospace;">${escapePrintHtml(r.last_out || '—')}</td>
+                  <td></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        `;
+        triggerFastPrint(html, printOrientation, '@page { margin: 10mm; }');
+    };
+
+    const copyClassNamesFromPrint = (c, filter = 'all') => {
+        const pList = (c.present_students || []).slice().sort(sortStudentsAZ);
+        const aList = (c.absent_students || []).slice().sort(sortStudentsAZ);
+        const deptUpper = (c.department || '').toUpperCase();
+        let text = '';
+        let count = 0;
+        if (filter === 'present') {
+            count = pList.length;
+            text = `CLASS ${deptUpper} - PRESENT (${count}):\n` +
+                pList.map((s, idx) => `${idx + 1}. ${(s.display_name || s.name || '').trim().toUpperCase()}`).join('\n');
+        } else if (filter === 'absent') {
+            count = aList.length;
+            text = `CLASS ${deptUpper} - ABSENT (${count}):\n` +
+                aList.map((s, idx) => `${idx + 1}. ${(s.display_name || s.name || '').trim().toUpperCase()}`).join('\n');
+        } else {
+            count = pList.length + aList.length;
+            text = `CLASS ${deptUpper} - PRESENT (${pList.length}):\n` +
+                (pList.length > 0 ? pList.map((s, idx) => `${idx + 1}. ${(s.display_name || s.name || '').trim().toUpperCase()}`).join('\n') : 'None') +
+                `\n\nCLASS ${deptUpper} - ABSENT (${aList.length}):\n` +
+                (aList.length > 0 ? aList.map((s, idx) => `${idx + 1}. ${(s.display_name || s.name || '').trim().toUpperCase()}`).join('\n') : 'None');
+        }
+        copyToClipboard(text, `Copied ${count} names (Class ${c.department})!`);
+    };
+
+    const handlePrintExamAbsenceFast = () => {
+        const area = document.getElementById('printable-exam-absence-area');
+        if (area) {
+            triggerFastPrint(area.innerHTML, 'portrait', '@page { margin: 10mm; } table { width: 100%; border-collapse: collapse; } th, td { border: 1px solid #cbd5e1; padding: 4px 6px; }');
+        }
+    };
+
     return (
         <Box sx={{ width: '100%', pb: 6 }}>
             {/* --- Top Header Action Bar --- */}
@@ -675,7 +1046,7 @@ window.Attendance = function Attendance() {
                         variant="outlined"
                         size="small"
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
-                        onClick={() => setPrintModalOpen(true)}
+                        onClick={() => openClasswisePrintModal()}
                         sx={{ 
                             borderColor: 'rgba(0,0,0,0.15)', 
                             color: '#1a1714',
@@ -1286,7 +1657,7 @@ window.Attendance = function Attendance() {
                                         variant="contained"
                                         size="small"
                                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
-                                        onClick={() => setPrintModalOpen(true)}
+                                        onClick={() => openClasswisePrintModal()}
                                         sx={{ bgcolor: '#059669', ml: 0.5, '&:hover': { bgcolor: '#047857' } }}
                                     >
                                         Print Sheet
@@ -2378,79 +2749,343 @@ window.Attendance = function Attendance() {
                 </DialogActions>
             </Dialog>
 
-            {/* 3. Print Attendance Sheet Modal */}
-            <Dialog open={printModalOpen} onClose={() => setPrintModalOpen(false)} maxWidth="md" fullWidth>
-                <DialogTitle sx={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>Print Attendance Sheet</span>
-                    <Button
-                        variant="contained"
-                        size="small"
-                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
-                        onClick={() => {
-                            document.body.classList.add('printing-attendance');
-                            window.print();
-                            setTimeout(() => document.body.classList.remove('printing-attendance'), 1200);
-                        }}
-                        sx={{ bgcolor: '#059669', '&:hover': { bgcolor: '#047857' } }}
-                    >
-                        Print Now
-                    </Button>
+            {/* 3. Print Attendance Sheet Modal (AIMS-ATTANDENCE Classwise 3-Column Layout + Print Normal) */}
+            <Dialog open={printModalOpen} onClose={() => setPrintModalOpen(false)} maxWidth="lg" fullWidth>
+                <style>{`
+                  .att-print-preview-card {
+                    background: #ffffff;
+                    color: #0f172a;
+                    border: 1px solid #e2e8f0;
+                    border-radius: 8px;
+                    padding: 1rem 1.25rem;
+                    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+                  }
+                  .print-sheet-header {
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    border-bottom: 1.5px solid #0f172a;
+                    padding-bottom: 0.35rem;
+                    margin-bottom: 0.55rem;
+                  }
+                  .print-institution { font-size: 1.05rem; font-weight: 800; letter-spacing: -0.3px; text-transform: uppercase; color: #0f172a; line-height: 1.1; }
+                  .print-report-title { font-size: 0.78rem; font-weight: 700; color: #475569; }
+                  .print-meta-summary { display: flex; gap: 0.75rem; font-size: 0.76rem; font-weight: 600; color: #334155; flex-wrap: wrap; }
+                  .print-class-block { margin-bottom: 0.5rem; border: 1px solid #cbd5e1; border-radius: 4px; overflow: hidden; }
+                  .print-class-header {
+                    background: #ffffff;
+                    color: #000000;
+                    border-bottom: 1px solid #cbd5e1;
+                    padding: 0.25rem 0.6rem;
+                    display: flex;
+                    justify-content: space-between;
+                    align-items: center;
+                    font-weight: 700;
+                    font-size: 0.78rem;
+                    gap: 0.5rem;
+                    flex-wrap: wrap;
+                  }
+                  .print-class-stats { font-size: 0.73rem; font-weight: 600; color: #0f172a; display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+                  .print-three-col-grid {
+                    display: grid;
+                    grid-template-columns: repeat(var(--print-columns, 3), 1fr);
+                    gap: 6px;
+                    padding: 0.3rem 0.5rem;
+                    background: #f8fafc;
+                    width: 100%;
+                    align-items: start;
+                  }
+                  .print-subgroup-header {
+                    display: flex;
+                    align-items: center;
+                    gap: 0.35rem;
+                    padding: 0.22rem 0.55rem;
+                    font-size: 0.72rem;
+                    font-weight: 800;
+                    letter-spacing: 0.5px;
+                    text-transform: uppercase;
+                    border-top: 1px solid #e2e8f0;
+                    border-bottom: 1px solid #e2e8f0;
+                    background: #f1f5f9;
+                  }
+                  .print-subgroup-header.present { color: #15803d; background: #f0fdf4; border-color: #bbf7d0; }
+                  .print-subgroup-header.absent { color: #b91c1c; background: #fef2f2; border-color: #fecaca; margin-top: 0.35rem; }
+                  .print-column { display: flex; flex-direction: column; gap: 2.5px; min-width: 0; }
+                  .print-student-item {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    padding: 0.15rem 0.3rem;
+                    border-radius: 3px;
+                    font-size: 0.68rem;
+                    border-bottom: 1px solid #e2e8f0;
+                    background: #ffffff;
+                    gap: 0.3rem;
+                    line-height: 1.15;
+                    overflow: hidden;
+                  }
+                  .print-student-item.present { border-left: 2.8px solid #10b981; }
+                  .print-student-item.absent { border-left: 2.8px solid #ef4444; background: #fff8f8; }
+                  .print-student-id { font-weight: 700; font-family: monospace; font-size: 0.68rem; color: #475569; min-width: 26px; flex-shrink: 0; }
+                  .print-student-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #0f172a; }
+                  .print-student-status { font-size: 0.65rem; font-weight: 800; padding: 0.05rem 0.35rem; border-radius: 3px; white-space: nowrap; flex-shrink: 0; min-width: 18px; text-align: center; line-height: 1.2; }
+                  .print-student-status.status-p { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
+                  .print-student-status.status-a { background: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; }
+                `}</style>
+                <DialogTitle sx={{ fontWeight: 800, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, pb: 1.5, borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <span className="material-symbols-rounded" style={{ color: '#8b5cf6' }}>print</span>
+                        <span>Classwise Attendance (3-Column Print Preview)</span>
+                    </Box>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        <Button
+                            variant="contained"
+                            size="small"
+                            startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
+                            onClick={handlePrintClasswise}
+                            disabled={printSheetLoading || !printSheetData}
+                            sx={{ bgcolor: '#7c3aed', fontWeight: 700, '&:hover': { bgcolor: '#6d28d9' } }}
+                        >
+                            Print Now
+                        </Button>
+                        <Button
+                            variant="outlined"
+                            size="small"
+                            startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>table_rows</span>}
+                            onClick={handlePrintNormal}
+                            disabled={printSheetLoading || !(printSheetData || sheetData)}
+                            sx={{ borderColor: '#059669', color: '#059669', fontWeight: 700, '&:hover': { bgcolor: '#ecfdf5', borderColor: '#047857' } }}
+                        >
+                            PRINT NORMAL
+                        </Button>
+                        <IconButton size="small" onClick={() => setPrintModalOpen(false)}>
+                            <span className="material-symbols-rounded">close</span>
+                        </IconButton>
+                    </Box>
                 </DialogTitle>
-                <DialogContent sx={{ p: 3 }}>
-                    <Box id="printable-attendance-area" sx={{ 
-                        p: 3, 
-                        bgcolor: '#ffffff', 
-                        border: '1px solid #e2e8f0', 
+                <DialogContent sx={{ p: 2.5, bgcolor: '#f8fafc' }}>
+                    {/* Print Toolbar Filters (AIMS-ATTANDENCE style) */}
+                    <Box sx={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 1.25,
+                        p: 1.5,
+                        mb: 2,
+                        bgcolor: '#ffffff',
                         borderRadius: '8px',
-                        fontFamily: "'Plus Jakarta Sans', sans-serif"
+                        border: '1px solid #e2e8f0'
                     }}>
-                        <Box sx={{ textAlign: 'center', pb: 2, mb: 2, borderBottom: '2px solid #1a1714' }}>
-                            <Typography sx={{ fontSize: 22, fontWeight: 900, letterSpacing: '-0.5px' }}>
-                                AIMS
-                            </Typography>
-                            <Typography sx={{ fontSize: 14, fontWeight: 700, color: '#059669', mt: 0.2 }}>
-                                DAILY BIOMETRIC ATTENDANCE REPORT
-                            </Typography>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 1.5, fontSize: 12, fontWeight: 600 }}>
-                                <span><strong>Date:</strong> {sheetDate}</span>
-                                <span><strong>Batch:</strong> {sheetDept === 'All' ? 'All Batches' : sheetDept}</span>
-                                <span><strong>Present:</strong> {sheetData?.total_present || 0} / {sheetData?.total_students || 0}</span>
-                            </Box>
-                        </Box>
+                        <TextField
+                            type="date"
+                            size="small"
+                            label="Date"
+                            value={printDate}
+                            onChange={e => setPrintDate(e.target.value)}
+                            InputLabelProps={{ shrink: true }}
+                            sx={{ width: 150 }}
+                        />
 
-                        <Table size="small" sx={{ border: '1px solid #cbd5e1' }}>
-                            <TableHead sx={{ bgcolor: '#f1f5f9' }}>
-                                <TableRow>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>#</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>ID</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Student Name</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Batch</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', textAlign: 'center' }}>Status</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>First IN</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1' }}>Last OUT</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, fontSize: 11, border: '1px solid #cbd5e1', width: 100 }}>Signature</TableCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {filteredSheetRows.map((r, idx) => (
-                                    <TableRow key={r.enroll_number || idx}>
-                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1' }}>{idx + 1}</TableCell>
-                                        <TableCell sx={{ fontSize: 10, fontWeight: 700, border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>{r.enroll_number}</TableCell>
-                                        <TableCell sx={{ fontSize: 11, fontWeight: 700, border: '1px solid #cbd5e1' }}>{r.name}</TableCell>
-                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1' }}>{r.department}</TableCell>
-                                        <TableCell sx={{ fontSize: 10, fontWeight: 800, textAlign: 'center', border: '1px solid #cbd5e1', color: r.status === 'Present' ? '#047857' : '#b91c1c' }}>
-                                            {r.status}
-                                        </TableCell>
-                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>{r.first_in || '—'}</TableCell>
-                                        <TableCell sx={{ fontSize: 10, border: '1px solid #cbd5e1', fontFamily: 'monospace' }}>{r.last_out || '—'}</TableCell>
-                                        <TableCell sx={{ border: '1px solid #cbd5e1' }}></TableCell>
-                                    </TableRow>
-                                ))}
-                            </TableBody>
-                        </Table>
+                        <FormControl size="small" sx={{ minWidth: 120 }}>
+                            <InputLabel>Paper</InputLabel>
+                            <Select value={printOrientation} label="Paper" onChange={e => setPrintOrientation(e.target.value)}>
+                                <MenuItem value="portrait">Portrait</MenuItem>
+                                <MenuItem value="landscape">Landscape</MenuItem>
+                            </Select>
+                        </FormControl>
+
+                        <TextField
+                            type="number"
+                            size="small"
+                            label="Cols"
+                            value={printColumns}
+                            onChange={e => {
+                                const v = Math.min(6, Math.max(1, parseInt(e.target.value, 10) || 1));
+                                setPrintColumns(v);
+                            }}
+                            inputProps={{ min: 1, max: 6 }}
+                            sx={{ width: 75 }}
+                        />
+
+                        <FormControl size="small" sx={{ minWidth: 210 }}>
+                            <InputLabel>Show</InputLabel>
+                            <Select value={printStatusFilter} label="Show" onChange={e => setPrintStatusFilter(e.target.value)}>
+                                <MenuItem value="all">Classify: Present &amp; Absent Separate</MenuItem>
+                                <MenuItem value="present_only">Present Only (P)</MenuItem>
+                                <MenuItem value="absent_only">Absentees Only (A)</MenuItem>
+                                <MenuItem value="unified_az">All Students Unified (A-Z)</MenuItem>
+                            </Select>
+                        </FormControl>
+
+                        {/* Quick Class Multi-Select Pills */}
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap', ml: 'auto' }}>
+                            {(() => {
+                                const activeDepts = (departments || []).filter(d => d.department !== 'General').map(d => d.department);
+                                const isAllActive = activeDepts.length > 0 && activeDepts.every(d => printClasses.includes(d));
+                                return (
+                                    <>
+                                        <Chip
+                                            label="All"
+                                            size="small"
+                                            onClick={() => setPrintClasses(activeDepts)}
+                                            color={isAllActive ? 'primary' : 'default'}
+                                            variant={isAllActive ? 'filled' : 'outlined'}
+                                            sx={{ fontWeight: 700, cursor: 'pointer' }}
+                                        />
+                                        {(departments || []).map(d => {
+                                            const selected = printClasses.includes(d.department);
+                                            return (
+                                                <Chip
+                                                    key={d.department}
+                                                    label={d.department}
+                                                    size="small"
+                                                    onClick={(e) => {
+                                                        if (e.ctrlKey || e.metaKey || e.shiftKey) {
+                                                            setPrintClasses(prev => prev.includes(d.department)
+                                                                ? prev.filter(x => x !== d.department)
+                                                                : [...prev, d.department]);
+                                                        } else {
+                                                            setPrintClasses([d.department]);
+                                                        }
+                                                    }}
+                                                    onDelete={selected && printClasses.length > 1 ? () => setPrintClasses(prev => prev.filter(x => x !== d.department)) : undefined}
+                                                    color={selected ? 'primary' : 'default'}
+                                                    variant={selected ? 'filled' : 'outlined'}
+                                                    sx={{ fontWeight: 700, cursor: 'pointer' }}
+                                                    title="Click to select class (Ctrl+Click to multi-select)"
+                                                />
+                                            );
+                                        })}
+                                    </>
+                                );
+                            })()}
+                        </Box>
+                    </Box>
+
+                    {/* Classwise 3-Column Printable Sheet Preview */}
+                    <Box className="att-print-preview-card" style={{ '--print-columns': printColumns }}>
+                        {printSheetLoading ? (
+                            <Box sx={{ textAlign: 'center', py: 5, color: '#64748b' }}>
+                                <CircularProgress size={28} sx={{ mb: 1 }} />
+                                <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+                                    Generating Classwise {printColumns}-Column Sheet for {printClasses.join(', ') || 'Selected'} ({printDate})...
+                                </Typography>
+                            </Box>
+                        ) : !printClasses || printClasses.length === 0 ? (
+                            <Box sx={{ textAlign: 'center', py: 5, color: '#64748b' }}>
+                                <Typography sx={{ fontSize: 15, fontWeight: 700, color: '#0f172a' }}>No Classes Selected</Typography>
+                                <Typography sx={{ fontSize: 12, mt: 0.5 }}>Select one or more classes above to generate the attendance sheet.</Typography>
+                            </Box>
+                        ) : !printSheetData ? (
+                            <Box sx={{ textAlign: 'center', py: 5, color: '#64748b' }}>
+                                <Typography sx={{ fontSize: 13 }}>No attendance data loaded.</Typography>
+                            </Box>
+                        ) : (
+                            <>
+                                <div className="print-sheet-header">
+                                    <div>
+                                        <div className="print-institution">AIMS LEARNING / AIMS PLUS</div>
+                                        <div className="print-report-title">
+                                            Daily Attendance Report — <strong>{printSheetData.formatted_date || printDate}</strong>
+                                        </div>
+                                    </div>
+                                    <div className="print-meta-summary">
+                                        <div>Enrolled: <strong>{printSheetData.total_students || 0}</strong></div>
+                                        <div>Present: <strong style={{ color: '#15803d' }}>{printSheetData.total_present || 0}</strong> ({printSheetData.overall_percentage || 0}%)</div>
+                                        <div>Absent: <strong style={{ color: '#b91c1c' }}>{printSheetData.total_absent || 0}</strong></div>
+                                    </div>
+                                </div>
+
+                                {(!printSheetData.classes || printSheetData.classes.length === 0) ? (
+                                    <Typography sx={{ textAlign: 'center', py: 3, color: '#64748b', fontSize: 13 }}>
+                                        No active records found for the selected classes.
+                                    </Typography>
+                                ) : (
+                                    printSheetData.classes.map((c) => {
+                                        const presentList = (c.present_students || []).slice().sort(sortStudentsAZ);
+                                        const absentList = (c.absent_students || []).slice().sort(sortStudentsAZ);
+                                        const unifiedList = (c.all_students || [...presentList, ...absentList]).slice().sort(sortStudentsAZ);
+
+                                        const renderSubgroup = (title, students, statusType) => {
+                                            if (!students || students.length === 0) {
+                                                if (statusType === 'absent') {
+                                                    return (
+                                                        <div className="print-subgroup-header absent" style={{ background: '#f0fdf4', borderColor: '#bbf7d0', color: '#15803d' }}>
+                                                            <span>ABSENT (0) — None (100% Attendance)</span>
+                                                        </div>
+                                                    );
+                                                }
+                                                if (statusType === 'present') {
+                                                    return (
+                                                        <div className="print-subgroup-header present" style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#b91c1c' }}>
+                                                            <span>PRESENT (0) — No Attendance Punches</span>
+                                                        </div>
+                                                    );
+                                                }
+                                                return null;
+                                            }
+                                            const cols = chunkIntoColumns(students, printColumns);
+                                            return (
+                                                <React.Fragment key={statusType}>
+                                                    <div className={`print-subgroup-header ${statusType}`}>
+                                                        <span>{title.toUpperCase()} ({students.length})</span>
+                                                    </div>
+                                                    <div className="print-three-col-grid" style={{ '--print-columns': printColumns }}>
+                                                        {cols.map((col, colIdx) => (
+                                                            <div className="print-column" key={colIdx}>
+                                                                {col.map((s, sIdx) => {
+                                                                    const isP = s.is_present == 1 || s.status === 'P' || s.status === 'Present';
+                                                                    return (
+                                                                        <div className={`print-student-item ${isP ? 'present' : 'absent'}`} key={s.enroll_number || sIdx}>
+                                                                            <span className="print-student-id">#{s.enroll_number}</span>
+                                                                            <span className="print-student-name" title={s.display_name || s.name}>{s.display_name || s.name}</span>
+                                                                            <span className={`print-student-status ${isP ? 'status-p' : 'status-a'}`}>{isP ? 'P' : 'A'}</span>
+                                                                        </div>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </React.Fragment>
+                                            );
+                                        };
+
+                                        return (
+                                            <div className="print-class-block" key={c.department}>
+                                                <div className="print-class-header">
+                                                    <div>CLASS {(c.department || '').toUpperCase()}</div>
+                                                    <div className="print-class-stats">
+                                                        <span>
+                                                            Present: <strong>{c.present_count}</strong> / Absent: <strong>{c.absent_count}</strong> (Total: {c.total}) — <strong>{c.present_percentage}%</strong>
+                                                        </span>
+                                                        <Box className="no-print" sx={{ display: 'inline-flex', gap: 0.5 }}>
+                                                            <Button size="small" variant="outlined" onClick={() => copyClassNamesFromPrint(c, 'all')} sx={{ py: 0.1, px: 0.8, minWidth: 0, fontSize: 10, fontWeight: 700 }}>Copy All</Button>
+                                                            <Button size="small" variant="outlined" onClick={() => copyClassNamesFromPrint(c, 'present')} sx={{ py: 0.1, px: 0.8, minWidth: 0, fontSize: 10, fontWeight: 700, color: '#15803d', borderColor: '#86efac' }}>Copy Present</Button>
+                                                            <Button size="small" variant="outlined" onClick={() => copyClassNamesFromPrint(c, 'absent')} sx={{ py: 0.1, px: 0.8, minWidth: 0, fontSize: 10, fontWeight: 700, color: '#b91c1c', borderColor: '#fca5a5' }}>Copy Absent</Button>
+                                                        </Box>
+                                                    </div>
+                                                </div>
+                                                {printStatusFilter === 'present_only' && renderSubgroup('Present', presentList, 'present')}
+                                                {printStatusFilter === 'absent_only' && renderSubgroup('Absent', absentList, 'absent')}
+                                                {printStatusFilter === 'unified_az' && renderSubgroup('All Students (A-Z)', unifiedList, 'unified')}
+                                                {printStatusFilter === 'all' && (
+                                                    <>
+                                                        {renderSubgroup('Present', presentList, 'present')}
+                                                        {renderSubgroup('Absent', absentList, 'absent')}
+                                                    </>
+                                                )}
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </>
+                        )}
                     </Box>
                 </DialogContent>
-                <DialogActions sx={{ px: 3, pb: 2.5 }}>
+                <DialogActions sx={{ px: 3, pb: 2, justifyContent: 'space-between' }}>
+                    <Typography sx={{ fontSize: 11, color: '#64748b' }}>
+                        Tip: Ctrl+Click class chips to combine multiple classes, or click PRINT NORMAL for tabular format.
+                    </Typography>
                     <Button onClick={() => setPrintModalOpen(false)}>Close</Button>
                 </DialogActions>
             </Dialog>
@@ -2463,18 +3098,14 @@ window.Attendance = function Attendance() {
                         variant="contained"
                         size="small"
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
-                        onClick={() => {
-                            document.body.classList.add('printing-attendance');
-                            window.print();
-                            setTimeout(() => document.body.classList.remove('printing-attendance'), 1200);
-                        }}
+                        onClick={handlePrintExamAbsenceFast}
                         sx={{ bgcolor: '#d97706', '&:hover': { bgcolor: '#b45309' } }}
                     >
                         Print Now
                     </Button>
                 </DialogTitle>
                 <DialogContent sx={{ p: 3 }}>
-                    <Box id="printable-attendance-area" sx={{ 
+                    <Box id="printable-exam-absence-area" sx={{ 
                         p: 3, 
                         bgcolor: '#ffffff', 
                         border: '1px solid #e2e8f0', 
