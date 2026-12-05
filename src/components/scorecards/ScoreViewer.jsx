@@ -275,7 +275,8 @@ window.CompactStudentCard = function CompactStudentCard({ student, isSent, isSel
                         : (isMissingAttendance 
                             ? '4px solid #dc2626' 
                             : (isUnsentAndEntered ? '4.5px solid #f59e0b' : `3px solid ${tier.color}`))),
-                p: 1.5, cursor: 'pointer',
+                p: { xs: 1.25, sm: 1.5 }, cursor: 'pointer',
+                minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden',
                 display: 'flex', flexDirection: 'column', gap: 1,
                 boxShadow: isActivePaper
                     ? '0 0 0 2px rgba(56, 189, 248, 0.4), 0 6px 18px rgba(56, 189, 248, 0.2)'
@@ -3982,7 +3983,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         bgcolor: '#ffffff',
                         border: '1px solid rgba(0, 0, 0, 0.08)',
                         borderRadius: '10px',
-                        p: 2,
+                        p: { xs: 1.5, sm: 2 },
                         mb: 2.5,
                         boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
                     }}
@@ -4386,14 +4387,14 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             firstScoreInputRef.current.select && firstScoreInputRef.current.select();
                         }
                     }}
-                    sx={{ ...winInputSx, minWidth: 220, flex: { xs: '1 1 100%', sm: '0 1 240px' }, '& .MuiOutlinedInput-root': { ...winInputSx['& .MuiOutlinedInput-root'], height: 32 } }}
+                    sx={{ ...winInputSx, minWidth: { xs: '100%', sm: 220 }, flex: { xs: '1 1 100%', sm: '0 1 240px' }, '& .MuiOutlinedInput-root': { ...winInputSx['& .MuiOutlinedInput-root'], height: 32 } }}
                 />
                 <Select
                     size="small"
                     value={examOptions.includes(viewExam) ? viewExam : 'latest'}
                     onChange={e => setViewExam(e.target.value)}
                     input={<OutlinedInput sx={{ height: 32, bgcolor: 'rgba(0,0,0,0.02)' }} />}
-                    sx={{ minWidth: 150, fontSize: 13 }}
+                    sx={{ minWidth: { xs: 0, sm: 150 }, flex: { xs: '1 1 140px', sm: '0 0 auto' }, fontSize: 13 }}
                 >
                     <MenuItem value="latest" sx={{ fontSize: 13 }}>Latest exam</MenuItem>
                     {examOptions.map(h => {
@@ -4508,7 +4509,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         </Button>
                     </Box>
                 )}
-                <Box sx={{ flex: 1 }} />
+                <Box sx={{ flex: 1, display: { xs: 'none', md: 'block' } }} />
                 <FormControlLabel
                     control={
                         <Checkbox
@@ -4522,7 +4523,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         />
                     }
                     label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>Enter sends scorecard</Typography>}
-                    sx={{ mr: 2, userSelect: 'none' }}
+                    sx={{ mr: { xs: 0, sm: 1 }, userSelect: 'none' }}
                 />
                 <Button
                     size="small"
@@ -4548,7 +4549,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         color: adaptiveMode ? '#ffffff' : '#b45309',
                         borderColor: adaptivePlusMode ? '#7c3aed' : '#f59e0b',
                         boxShadow: adaptivePlusMode ? '0 2px 8px rgba(124, 58, 237, 0.35)' : (adaptiveMode ? '0 2px 8px rgba(245, 158, 11, 0.35)' : 'none'),
-                        mr: 1,
                         '&:hover': {
                             bgcolor: adaptivePlusMode ? '#6d28d9' : (adaptiveMode ? '#d97706' : 'rgba(245, 158, 11, 0.08)'),
                             borderColor: adaptivePlusMode ? '#6d28d9' : '#d97706'
@@ -4577,7 +4577,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         color: showSpeed ? '#ffffff' : '#0284c7',
                         borderColor: '#0284c7',
                         boxShadow: showSpeed ? '0 2px 8px rgba(2, 132, 199, 0.35)' : 'none',
-                        mr: 1,
                         '&:hover': {
                             bgcolor: showSpeed ? '#0369a1' : 'rgba(2, 132, 199, 0.08)',
                             borderColor: '#0369a1'
@@ -4610,7 +4609,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         textTransform: 'none', fontSize: 12.5, fontWeight: 700,
                         bgcolor: '#4f46e5', color: '#fff',
                         '&:hover': { bgcolor: '#4338ca' },
-                        mr: 1,
                         height: 32,
                         borderRadius: '6px',
                         boxShadow: '0 1px 4px rgba(79,70,229,0.25)'
@@ -4630,7 +4628,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         textTransform: 'none', fontSize: 12.5, fontWeight: 700,
                         bgcolor: '#0f766e', color: '#fff',
                         '&:hover': { bgcolor: '#115e59' },
-                        mr: 1,
                         height: 32,
                         borderRadius: '6px',
                         boxShadow: '0 1px 4px rgba(15,118,110,0.25)'
@@ -4657,7 +4654,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     variant="contained"
                     onClick={printMissing}
                     disabled={selectedFiles.length === 0}
-                    sx={{ fontSize: 12.5, fontWeight: 700, height: 32, ml: 1, borderRadius: '6px' }}
+                    sx={{ fontSize: 12.5, fontWeight: 700, height: 32, borderRadius: '6px' }}
                 >
                     PRINT MISSING
                 </Button>
@@ -4811,7 +4808,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     </Typography>
                 </Box>
             ) : (
-                <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 1.5 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(auto-fill, minmax(280px, 1fr))' }, gap: 1.5, width: '100%', minWidth: 0 }}>
                     {filteredStudents.map((s, i) => {
                         const isThisActive = (adaptiveMode || adaptivePlusMode) && activeStudent && (`${activeStudent.file}::${activeStudent.rowIndex}` === `${s.file}::${s.rowIndex}`);
                         return (
@@ -4848,11 +4845,11 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 onClose={() => setExpanded(null)}
                 maxWidth="sm"
                 fullWidth
-                PaperProps={{ sx: { bgcolor: '#ffffff', borderRadius: '12px' } }}
+                PaperProps={{ sx: { bgcolor: '#ffffff', borderRadius: '12px', m: { xs: 1, sm: 3 }, width: { xs: 'calc(100% - 16px)', sm: '100%' } } }}
             >
                 {expandedStudent && (
                     <>
-                        <DialogTitle sx={{ bgcolor: '#f9f8f6', borderBottom: '1px solid rgba(0,0,0,0.08)', py: 2, px: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <DialogTitle sx={{ bgcolor: '#f9f8f6', borderBottom: '1px solid rgba(0,0,0,0.08)', py: { xs: 1.5, sm: 2 }, px: { xs: 2, sm: 3 }, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <Box>
                                 {(() => {
                                     const expandedPhone = expandedStudent.row[2] || expandedStudent.phone || '';

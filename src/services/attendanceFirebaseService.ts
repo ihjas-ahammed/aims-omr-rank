@@ -202,7 +202,19 @@ export const attendanceFirebaseApi = {
     });
 
     const attendance: any[] = [];
-    const classesMap = new Map<string, { department: string; all_students: any[]; present: number; absent: number }>();
+    const classesMap = new Map<string, {
+      department: string;
+      name: string;
+      all_students: any[];
+      present_students: any[];
+      absent_students: any[];
+      present: number;
+      absent: number;
+      present_count: number;
+      absent_count: number;
+      total: number;
+      present_percentage: number;
+    }>();
     let totalPresent = 0;
 
     for (const u of users) {
@@ -211,6 +223,9 @@ export const attendanceFirebaseApi = {
       const rec = dailyMap[enroll];
       const isPresent = Boolean(rec && String(rec.status || 'Present').toLowerCase() === 'present');
       if (isPresent) totalPresent += 1;
+      const firstIn = rec?.first_in || rec?.first_punch || rec?.in_time || '';
+      const lastOut = rec?.last_out || rec?.last_punch || rec?.out_time || '';
+      const pCount = rec?.punch_count ?? rec?.punches_count ?? (Array.isArray(rec?.punches) ? rec.punches.length : 0);
       const row = {
         enroll_number: enroll,
         name: u.name || rec?.name || '',
@@ -220,32 +235,75 @@ export const attendanceFirebaseApi = {
         contact: u.contact || '',
         status: isPresent ? 'Present' : 'Absent',
         is_present: isPresent ? 1 : 0,
-        first_punch: rec?.first_punch || '',
-        last_punch: rec?.last_punch || '',
+        first_punch: firstIn,
+        last_punch: lastOut,
+        first_in: firstIn,
+        last_out: lastOut,
+        in_time: firstIn,
+        out_time: lastOut,
         punches: rec?.punches || [],
-        punches_count: rec?.punches_count || 0,
+        punches_count: pCount,
+        punch_count: pCount,
       };
       attendance.push(row);
       if (!classesMap.has(dept)) {
-        classesMap.set(dept, { department: dept, all_students: [], present: 0, absent: 0 });
+        classesMap.set(dept, {
+          department: dept,
+          name: `Class ${dept}`,
+          all_students: [],
+          present_students: [],
+          absent_students: [],
+          present: 0,
+          absent: 0,
+          present_count: 0,
+          absent_count: 0,
+          total: 0,
+          present_percentage: 0,
+        });
       }
       const cls = classesMap.get(dept)!;
       cls.all_students.push(row);
-      if (isPresent) cls.present += 1;
-      else cls.absent += 1;
+      cls.total += 1;
+      if (isPresent) {
+        cls.present += 1;
+        cls.present_count += 1;
+        cls.present_students.push(row);
+      } else {
+        cls.absent += 1;
+        cls.absent_count += 1;
+        cls.absent_students.push(row);
+      }
     }
 
     attendance.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name));
-    const classes = Array.from(classesMap.values()).sort((a, b) => a.department.localeCompare(b.department));
+    const classes = Array.from(classesMap.values())
+      .map((c) => ({
+        ...c,
+        present_percentage: c.total > 0 ? Number(((c.present_count / c.total) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => a.department.localeCompare(b.department));
+
+    const totalStudents = attendance.length;
+    const totalAbsent = totalStudents - totalPresent;
+    const overallPct = totalStudents > 0 ? Number(((totalPresent / totalStudents) * 100).toFixed(1)) : 0;
+    let formattedDate = targetDate;
+    try {
+      const dObj = new Date(targetDate + 'T00:00:00');
+      if (!isNaN(dObj.getTime())) {
+        formattedDate = dObj.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
+      }
+    } catch (_) {}
 
     return {
       success: true,
       date: targetDate,
+      formatted_date: formattedDate,
       attendance,
       classes,
-      total_students: attendance.length,
+      total_students: totalStudents,
       total_present: totalPresent,
-      total_absent: attendance.length - totalPresent,
+      total_absent: totalAbsent,
+      overall_percentage: overallPct,
     };
   },
 

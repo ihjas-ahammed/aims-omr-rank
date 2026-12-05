@@ -46,7 +46,7 @@ export default function ScorecardsPage() {
   return (
     <ThemeProvider theme={scorecardsTheme}>
       <CssBaseline />
-      <Box sx={{ minHeight: '100vh', bgcolor: '#f4f6f9', p: { xs: 1.5, sm: 2.5 } }}>
+      <Box sx={{ minHeight: '100vh', bgcolor: '#f4f6f9', p: { xs: 1.25, sm: 2.5 }, overflowX: 'hidden' }}>
         {!ready && files.length === 0 ? (
           <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', minHeight: '60vh', gap: 1.5 }}>
             <CircularProgress size={32} />
