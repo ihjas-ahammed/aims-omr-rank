@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Download, ExternalLink } from 'lucide-react';
 import { POSTER_H, POSTER_SCALE, POSTER_W } from '../posterRenderer';
-import { loadFyugIcons, renderFyugPoster, type FyugAssets } from './fyugPosterRenderer';
+import { fyugPosterHeight, loadFyugIcons, renderFyugPoster, type FyugAssets } from './fyugPosterRenderer';
 import { SUBJECTS, defaultDate, getDaySubtitle, getPosterHeight, getSlots } from './fyugData';
-import { daysUntil, getEventsOn, getUpcomingEventDays } from './calendar';
+import { calendarDateKey, daysUntil, eventsForPoster, resolveEvents, type EventOverrides } from './calendar';
+import { subscribeToEvents } from './eventSync';
+import FyugEventEditor from './FyugEventEditor';
 import { SUBJECT_KEYS, formatUnits, loadProgress, onProgressChange, overall, startProgressSync, subjectFraction, type Progress } from './progress';
 import FyugTopics from './FyugTopics';
 import FyugDayEditor, { practicalTitle } from './FyugDayEditor';
@@ -16,13 +18,10 @@ interface FyugTimetableProps {
 const TOPICS_PATH = '/fyug-timetable/topics';
 const SHOW_PROGRESS_KEY = 'fyug-poster-show-progress';
 
-const toInputDate = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-
 export default function FyugTimetable({ onBack }: FyugTimetableProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const initial = useMemo(() => defaultDate(), []);
-  const [date, setDate] = useState(() => toInputDate(initial.date));
+  const [date, setDate] = useState(() => calendarDateKey(initial.date));
   const [assets, setAssets] = useState<FyugAssets | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
   // The Topics tab has its own address, so it can be opened in a second browser tab next to the poster.
@@ -67,7 +66,7 @@ export default function FyugTimetable({ onBack }: FyugTimetableProps) {
   const [specialDays, setSpecialDays] = useState(loadSpecialDays);
   const special: SpecialDay | null = specialDays[date] ?? null;
   const slots = useMemo(() => (special ? special.slots : getSlots(dateObj)), [special, dateObj]);
-  const posterH =
+  const basePosterHeight =
     (special ? specialDayHeight(special.slots.length, POSTER_H) : getPosterHeight(dateObj)) ?? POSTER_H;
 
   const updateSpecial = (day: SpecialDay | null) => {
@@ -93,15 +92,23 @@ export default function FyugTimetable({ onBack }: FyugTimetableProps) {
       subtitle: getDaySubtitle(dateObj) ?? '',
       slots: getSlots(dateObj)?.map((s) => ({ ...s })) ?? [{ subject: 'thermo', teacher: '', time: '' }]
     });
-  // Footer: the poster date's own calendar events, or the next event day when it has none, followed by the
-  // event day after that ("THEN" line).
-  const upcoming = useMemo(() => getUpcomingEventDays(dateObj), [dateObj]);
-  const { events, then, isNext } = useMemo(() => {
-    const own = getEventsOn(dateObj);
-    return own.length
-      ? { events: own, then: upcoming[0] ?? [], isNext: false }
-      : { events: upcoming[0] ?? [], then: upcoming[1] ?? [], isNext: true };
-  }, [dateObj, upcoming]);
+  const [overrides, setOverrides] = useState<EventOverrides>({});
+  const [calendarReady, setCalendarReady] = useState(false);
+  const [calendarConnected, setCalendarConnected] = useState(false);
+  const [calendarFailed, setCalendarFailed] = useState(false);
+
+  useEffect(() => subscribeToEvents(
+    (saved) => {
+      setOverrides(saved);
+      setCalendarReady(true);
+    },
+    setCalendarConnected,
+    () => setCalendarFailed(true)
+  ), []);
+
+  const calendar = useMemo(() => resolveEvents(overrides), [overrides]);
+  const { events, then, isNext } = useMemo(() => eventsForPoster(dateObj, calendar), [dateObj, calendar]);
+  const posterH = fyugPosterHeight(basePosterHeight, events.length);
   const daysLeft = isNext && events.length ? daysUntil(dateObj, events[0].date) : undefined;
 
   const fractions = useMemo(
@@ -140,7 +147,7 @@ export default function FyugTimetable({ onBack }: FyugTimetableProps) {
   const stepDate = (delta: number) => {
     const d = new Date(date + 'T00:00:00');
     d.setDate(d.getDate() + delta);
-    setDate(toInputDate(d));
+    setDate(calendarDateKey(d));
   };
 
   const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
@@ -202,7 +209,7 @@ export default function FyugTimetable({ onBack }: FyugTimetableProps) {
                 −1 Day
               </button>
               <button
-                onClick={() => setDate(toInputDate(defaultDate().date))}
+                onClick={() => setDate(calendarDateKey(defaultDate().date))}
                 className="flex-1 py-2.5 md:py-1.5 text-xs font-medium rounded-lg bg-blue-600/20 border border-blue-500/30 hover:bg-blue-600/30 text-blue-300 transition"
               >
                 Tomorrow
@@ -214,7 +221,7 @@ export default function FyugTimetable({ onBack }: FyugTimetableProps) {
                 +1 Day
               </button>
             </div>
-            {initial.skippedWeekend && date === toInputDate(initial.date) && (
+            {initial.skippedWeekend && date === calendarDateKey(initial.date) && (
               <p className="text-[11px] text-amber-300/90 mt-3">
                 Tomorrow is a weekend with no classes, so this shows {weekday}.
               </p>
@@ -282,24 +289,12 @@ export default function FyugTimetable({ onBack }: FyugTimetableProps) {
             </label>
           </section>
 
-          {upcoming.length > 0 && (
-            <section className="bg-slate-900 border border-slate-800 rounded-2xl p-4 md:p-5 shadow-lg">
-              <h2 className="font-bold text-xs text-slate-400 uppercase tracking-wider mb-3">Upcoming events</h2>
-              <ul className="space-y-2.5">
-                {upcoming.slice(0, 5).flat().map((e, i) => (
-                  <li key={i} className="flex gap-3 text-xs">
-                    <span className="w-14 shrink-0 font-mono text-emerald-400">
-                      {new Date(e.date + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
-                    </span>
-                    <span className="text-slate-200">
-                      {e.event}
-                      <span className="text-slate-500"> • {e.subject ? SUBJECTS[e.subject].name : e.note ?? 'All Courses'}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <FyugEventEditor
+            events={calendar}
+            ready={calendarReady}
+            connected={calendarConnected}
+            failed={calendarFailed}
+          />
         </div>
 
         {/* On phones the poster comes first, with the controls below it. */}

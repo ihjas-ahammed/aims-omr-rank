@@ -5,6 +5,15 @@ import type { SubjectKey } from './fyugData';
 
 export type EventKind = 'classes' | 'lab' | 'assignment' | 'openbook' | 'exam' | 'seminar';
 
+export const EVENT_KIND_LABELS: Record<EventKind, string> = {
+  classes: 'Flag',
+  lab: 'Flask',
+  assignment: 'Clipboard',
+  openbook: 'Open book',
+  exam: 'Exam paper',
+  seminar: 'Presentation'
+};
+
 export interface CalendarEvent {
   date: string; // YYYY-MM-DD
   subject?: SubjectKey; // omitted for college-wide events ("All Courses" / classes conclude)
@@ -21,7 +30,7 @@ const ev = (
   note?: string
 ): CalendarEvent => ({ date, subject, event, kind, note });
 
-export const CALENDAR: CalendarEvent[] = [
+const CALENDAR: CalendarEvent[] = [
   // November 2026
   ev('2026-11-09', undefined, 'Classes Commence', 'classes', 'All Courses'),
   ev('2026-11-26', 'thermo', 'Lab Exercise', 'lab'),
@@ -64,21 +73,33 @@ export const CALENDAR: CalendarEvent[] = [
   ev('2027-02-19', undefined, 'Classes Conclude On', 'classes')
 ];
 
-const toKey = (d: Date) =>
+export const calendarDateKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-// Every special calendar event on the given day (some days have two); empty when there is none.
-export const getEventsOn = (date: Date): CalendarEvent[] => {
-  const key = toKey(date);
-  return CALENDAR.filter((e) => e.date === key);
-};
+export type SavedEvent = CalendarEvent & { id: string };
+export type EventOverrides = Record<string, CalendarEvent | { deleted: true }>;
 
-// Calendar days after the given date that have events, soonest first, each with all of its events.
-export const getUpcomingEventDays = (date: Date, limit = Infinity): CalendarEvent[][] => {
-  const key = toKey(date);
-  const days = [...new Set(CALENDAR.filter((e) => e.date > key).map((e) => e.date))].sort();
-  return days.slice(0, limit).map((d) => CALENDAR.filter((e) => e.date === d));
-};
+export const DEFAULT_EVENTS = Object.fromEntries(
+  CALENDAR.map((event) => [`default-${event.date}-${event.subject ?? 'all'}`, event])
+);
+
+export function resolveEvents(overrides: EventOverrides): SavedEvent[] {
+  return Object.entries({ ...DEFAULT_EVENTS, ...overrides })
+    .flatMap(([id, event]) => ('deleted' in event ? [] : [{ ...event, id }]))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+}
+
+// Use the selected poster date for its footer.
+export function eventsForPoster(date: Date, calendar: CalendarEvent[]) {
+  const key = calendarDateKey(date);
+  const firstDate = calendar.find((event) => event.date >= key)?.date;
+  const nextDate = calendar.find((event) => firstDate && event.date > firstDate)?.date;
+  return {
+    events: calendar.filter((event) => event.date === firstDate),
+    then: calendar.filter((event) => event.date === nextDate),
+    isNext: firstDate !== key
+  };
+}
 
 // Whole days from one date to a later YYYY-MM-DD key (1 = the next day).
 export const daysUntil = (from: Date, key: string): number => {

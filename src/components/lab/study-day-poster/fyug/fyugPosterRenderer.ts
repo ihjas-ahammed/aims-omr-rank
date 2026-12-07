@@ -239,7 +239,10 @@ function rightColumnWidth(ctx: CanvasRenderingContext2D, slot: Slot): number {
   return wMax;
 }
 
-const FOOTER_H = 172; // fixed, so the cards above never change size when a day has one or two events
+const FOOTER_H = 172;
+const extraEventHeight = (count: number) => Math.max(0, count - 2) * 60;
+
+export const fyugPosterHeight = (baseHeight: number, eventCount: number) => baseHeight + extraEventHeight(eventCount);
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, weight: number, start: number, min: number, maxW: number): number {
   let size = start;
@@ -271,7 +274,7 @@ function drawEventsFooter(
   const date = new Date(events[0].date + 'T00:00:00');
   const x = 30;
   const w = 740;
-  const h = FOOTER_H;
+  const h = FOOTER_H + extraEventHeight(events.length);
   const y = footerBottom - h;
 
   // Frosted glass: blur what is already drawn behind the bar (waves, grid, card edges), then lay a blue tint,
@@ -446,7 +449,7 @@ function drawEventsFooter(
     const size = fitText(ctx, text, 700, 16, 11, x + w - 24 - textX);
     ctx.font = `700 ${size}px ${FONT}`;
     ctx.fillStyle = '#e1eefc';
-    ctx.fillText(text, textX, ly + 17);
+    ctx.fillText(text, textX, ly + 17, x + w - 24 - textX);
   }
 
   const rowsTop = y + 50;
@@ -463,15 +466,12 @@ function rowLayout(ctx: CanvasRenderingContext2D, e: CalendarEvent, compact: boo
   const line = course + (sub && e.note ? ` • ${e.note}` : '');
   const room = maxTextW - iconBox - gap;
   const titleSize = fitText(ctx, e.event, 800, compact ? 25 : 40, 16, room);
-  const titleW = ctx.measureText(e.event).width;
   const subSize = compact ? 17 : 23;
-  let lineW = 0;
   let lineSize = subSize;
   if (line) {
     lineSize = fitText(ctx, line, 700, subSize, 12, room);
-    lineW = ctx.measureText(line).width;
   }
-  return { iconBox, gap, line, titleSize, titleW, subSize: lineSize, lineW };
+  return { iconBox, gap, line, titleSize, subSize: lineSize, room };
 }
 
 function drawEventRow(
@@ -484,7 +484,7 @@ function drawEventRow(
   h: number,
   compact: boolean
 ) {
-  const { iconBox, gap, line, titleSize, subSize } = rowLayout(ctx, e, compact, maxTextW);
+  const { iconBox, gap, line, titleSize, subSize, room } = rowLayout(ctx, e, compact, maxTextW);
   const sub = e.subject ? SUBJECTS[e.subject] : null;
   const accent = sub ? sub.accent : '#0072dc';
   const iy = y + (h - iconBox) / 2;
@@ -506,12 +506,12 @@ function drawEventRow(
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
   ctx.font = `800 ${titleSize}px ${FONT}`;
-  ctx.fillText(e.event, tx, top + titleSize * 0.95);
+  ctx.fillText(e.event, tx, top + titleSize * 0.95, room);
 
   if (line) {
     ctx.font = `700 ${subSize}px ${FONT}`;
     ctx.fillStyle = '#e1eefc';
-    ctx.fillText(line, tx, top + titleSize * 1.15 + 4 + subSize * 0.95);
+    ctx.fillText(line, tx, top + titleSize * 1.15 + 4 + subSize * 0.95, room);
   }
 }
 
@@ -553,7 +553,7 @@ export function renderFyugPoster(
   });
 
   const top = 408 - HEADER_SHIFT;
-  const bottom = events.length ? H - 26 - FOOTER_H - 12 : H - 60;
+  const bottom = events.length ? H - 26 - FOOTER_H - extraEventHeight(events.length) - 12 : H - 60;
   const gap = 12;
   const h = (bottom - top - gap * (slots.length - 1)) / slots.length;
   const f = Math.min(1, h / FULL_CARD_H);
