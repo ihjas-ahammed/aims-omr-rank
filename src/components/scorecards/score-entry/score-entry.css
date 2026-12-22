@@ -13,7 +13,9 @@
 .se-root button:disabled { opacity: .45; cursor: default; }
 .se-root ul, .se-root ol { list-style: none; margin: 0; padding: 0; }
 .se-root h1, .se-root h2, .se-root p { margin: 0; }
-.se-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 8px 68px; overscroll-behavior: contain; }
+.se-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 8px 68px; overscroll-behavior: contain; overflow-anchor: none; }
+/* room below, so that even the last open section can scroll to the top */
+.se-scroll:has(.se-sec-toggle[aria-expanded=true]) { padding-bottom: calc(100vh - 240px); padding-bottom: calc(100dvh - 240px); }
 .se-note { padding: 14px 4px; color: var(--soft); }
 .se-icon-btn { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; color: var(--soft) !important; }
 

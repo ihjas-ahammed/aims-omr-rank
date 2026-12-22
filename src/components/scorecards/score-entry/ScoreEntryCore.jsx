@@ -231,7 +231,7 @@
         const [manual, setManual] = useState(usable && record.manual !== null ? record.manual : null);
         const [dirty, setDirty] = useState(Boolean(usable && record.saved === null));
         const [confirmZero, setConfirmZero] = useState(false);
-        // Sections start closed and one is open at a time.
+        // Sections start closed and one is open at a time. The open one scrolls to the top.
         const [openSec, setOpenSec] = useState(null);
         const openRef = useRef(null);
         const nextTimer = useRef(0);
@@ -241,7 +241,8 @@
             const box = el && el.closest('.se-scroll');
             if (!box) return;
             const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-            if (top < 0 || top > box.clientHeight / 3) box.scrollTop += top;
+            const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            box.scrollTo({ top: box.scrollTop + top, behavior: calm ? 'auto' : 'smooth' });
         }, [openSec]);
 
         const questions = sets.length ? sets[setIdx].questions : [];
