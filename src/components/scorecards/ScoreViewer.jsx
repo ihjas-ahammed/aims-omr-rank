@@ -1990,9 +1990,15 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     // Reload the open classes when another device changes them.
     useEffect(() => {
         let timer = null;
-        const reload = () => {
+        const changed = new Set();
+        const reload = (e) => {
+            // The server names the changed files. Without names, reload every open class.
+            (e.detail?.files || selectedFiles).forEach(f => changed.add(f));
+            const files = selectedFiles.filter(f => changed.has(f));
+            if (!files.length) return;
             clearTimeout(timer);
-            timer = setTimeout(() => selectedFiles.forEach(file => {
+            timer = setTimeout(() => files.forEach(file => {
+                changed.delete(file);
                 api.getCSVData(file).then(res => {
                     if (!res || !res.headers) return;
                     setFilesData(prev => {
