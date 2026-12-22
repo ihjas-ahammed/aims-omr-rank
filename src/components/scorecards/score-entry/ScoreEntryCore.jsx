@@ -14,7 +14,7 @@
 (function () {
     const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React;
 
-    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue' };
+    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue', runOn: 'aims_se_run_on' };
     const readLs = (key, fallback) => {
         try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
     };
@@ -312,6 +312,9 @@
         };
 
         const sections = splitSections(questions);
+        // Numbers start again in every subject, or run on through the whole paper.
+        const [runOn, setRunOn] = useState(() => readLs(LS.runOn, false));
+        const switchNumbers = () => { writeLs(LS.runOn, !runOn); setRunOn(!runOn); };
         const onTap = useTaps();
         const showSection = (si) => { clearTimeout(nextTimer.current); setOpenSec(si); };
         // Wait a moment so the tick is seen, and so a second tap can still undo it.
@@ -366,7 +369,10 @@
                                     <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={(e) => onTap(e, si, () => showSection(isOpen ? null : si), tickSection)}>
                                     <Icon d={DOWN} size={18} />
                                     {sec.letter && <i>{sec.letter}</i>}
-                                    <span>{sec.subject || `Section ${sec.letter || si + 1}`}</span>
+                                    <span>
+                                        {sec.subject || `Section ${sec.letter || si + 1}`}
+                                        {runOn && <small>{sec.items[0].index + 1}{sec.items.length > 1 && `–${sec.items[sec.items.length - 1].index + 1}`}</small>}
+                                    </span>
                                     <b>{fmt(sec.items.reduce((sum, it) => sum + (current[it.index] || 0), 0))}/{fmt(sec.items.reduce((sum, it) => sum + questionMax(it.q), 0))}</b>
                                     </button>
                                     <button
@@ -381,7 +387,7 @@
                             {isOpen && <ol>
                                 {sec.items.map((it, n) => (
                                     <QuestionRow
-                                        key={it.index} q={it.q} label={it.label} where={sections.length > 1 && sec.subject ? `${sec.subject} ` : ''}
+                                        key={it.index} q={it.q} label={runOn && sections.length > 1 ? String(it.index + 1) : it.label} where={sections.length > 1 && sec.subject ? `${sec.subject} ` : ''}
                                         value={current[it.index] || 0} onChange={(v) => setMark(it.index, v)}
                                         onDone={sections.length > 1 && n === sec.items.length - 1 ? () => finishSection(si) : null}
                                     />
@@ -397,6 +403,11 @@
                         <b>{alreadyEntered ? student.score : fmt(total)}</b>
                         <span>{tooHigh ? `over ${fmt(student.max)}` : `/ ${fmt(student.max)}`}</span>
                     </div>
+                    {!byTotal && sections.length > 1 && (
+                        <button type="button" className="se-chip" aria-pressed={runOn} aria-label={`Number the questions 1 to ${questions.length} through all subjects`} onClick={switchNumbers}>
+                            1–{questions.length}
+                        </button>
+                    )}
                     <button
                         type="button" className={`se-save${confirmZero ? ' is-confirm' : ''}`} onClick={save}
                         disabled={!alreadyEntered && (!hasEntry || tooHigh || keyState === 'loading')}
