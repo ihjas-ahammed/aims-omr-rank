@@ -132,6 +132,23 @@
     const DOWN = 'M6 9l6 6 6-6';
     const BACK = 'M15 5l-7 7 7 7';
 
+    // ---------- double tap ----------
+    // A single tap waits a moment, because opening something at once would move it away from the second tap.
+    function useTaps() {
+        const waiting = useRef(null);
+        useEffect(() => () => clearTimeout(waiting.current && waiting.current.timer), []);
+        return (e, key, single, double) => {
+            const first = waiting.current;
+            waiting.current = null;
+            if (first) clearTimeout(first.timer);
+            if (first && first.key === key) { double(); return; }
+            if (first) first.single();
+            if (e.detail === 0) { single(); return; } // Enter or Space
+            const timer = setTimeout(() => { waiting.current = null; single(); }, 250);
+            waiting.current = { key, single, timer };
+        };
+    }
+
     // ---------- one question ----------
     function QuestionRow({ q, label, where, value, onChange, onDone }) {
         const [open, setOpen] = useState(false);
@@ -150,10 +167,17 @@
         const max = questionMax(q);
         const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
         const scheme = q.valuation_scheme;
+        const tick = () => { onChange(state === 'full' ? 0 : max); if (state !== 'full' && onDone) onDone(); };
+        const onTap = useTaps();
+        const tapRow = (e) => {
+            if (e.target.closest('.se-q-slide, .se-tick')) return;
+            const onText = e.target.closest('.se-q-text');
+            onTap(e, 'row', () => { if (onText) setOpen((was) => !was); }, tick);
+        };
         return (
-            <li className={`se-q is-${state}`}>
+            <li className={`se-q is-${state}`} onClick={tapRow}>
                 <div className="se-q-main">
-                    <button type="button" className="se-q-text" onClick={() => setOpen(!open)} aria-expanded={open}>
+                    <button type="button" className="se-q-text" aria-expanded={open}>
                         <span className="se-q-no">{label}</span>
                         <MathText className="se-q-answer" text={q.answer || q.question || 'No answer in key'} />
                     </button>
@@ -172,7 +196,7 @@
                     <button
                         type="button" className="se-tick" aria-pressed={state === 'full'}
                         aria-label={`Full marks for ${where}question ${label}`}
-                        onClick={() => { onChange(state === 'full' ? 0 : max); if (state !== 'full' && onDone) onDone(); }}
+                        onClick={tick}
                     >
                         <Icon d={TICK} size={20} />
                     </button>
@@ -288,6 +312,7 @@
         };
 
         const sections = splitSections(questions);
+        const onTap = useTaps();
         const showSection = (si) => { clearTimeout(nextTimer.current); setOpenSec(si); };
         // Wait a moment so the tick is seen, and so a second tap can still undo it.
         const finishSection = (si) => {
@@ -333,11 +358,12 @@
                 )) : (
                     sections.map((sec, si) => {
                         const isOpen = sections.length === 1 || openSec === si;
+                        const tickSection = () => { if (toggleSection(sec.items) && isOpen) finishSection(si); };
                         return (
                         <div key={`${setKey}-${si}`} className="se-section" ref={openSec === si ? openRef : null}>
                             {sections.length > 1 && (
                                 <h3>
-                                    <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={() => showSection(isOpen ? null : si)}>
+                                    <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={(e) => onTap(e, si, () => showSection(isOpen ? null : si), tickSection)}>
                                     <Icon d={DOWN} size={18} />
                                     {sec.letter && <i>{sec.letter}</i>}
                                     <span>{sec.subject || `Section ${sec.letter || si + 1}`}</span>
@@ -345,7 +371,7 @@
                                     </button>
                                     <button
                                         type="button" className="se-tick-all" aria-pressed={isFull(sec.items)}
-                                        onClick={() => { if (toggleSection(sec.items) && isOpen) finishSection(si); }}
+                                        onClick={tickSection}
                                         aria-label={`Full marks for all of ${sec.subject || `section ${sec.letter || si + 1}`}`}
                                     >
                                         <Icon d={TICK_ALL} size={18} />

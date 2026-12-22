@@ -116,6 +116,8 @@
 .se-tick-all { position: relative; flex: none; width: 40px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1.5px solid #cfc8ba !important; background: var(--card) !important; color: var(--soft) !important; }
 .se-tick-all::before { content: ""; position: absolute; inset: -5px -8px; }
 .se-tick-all[aria-pressed=true] { background: var(--green) !important; border-color: var(--green) !important; color: #fff !important; }
+/* a double tap gives full marks, so it must not zoom or select text */
+.se-q, .se-sec-toggle { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .se-q { border-top: 1px solid var(--line); }
 .se-q-main { display: grid; grid-template-columns: minmax(0, 1fr) 76px 40px; align-items: center; gap: 8px; padding: 3px 8px 3px 12px; }
 .se-q.is-full { background: #f0f8f1; }
