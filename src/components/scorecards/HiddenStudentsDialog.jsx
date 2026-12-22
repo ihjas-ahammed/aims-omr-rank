@@ -5,7 +5,7 @@ if (typeof window !== 'undefined') {
   window.MaterialUI = MaterialUI;
 }
 
-// Students kept out of every list, and students who are in score entry but not in attendance.
+// Students kept out of every list, and students who are in score entry but not on the attendance sheet of their class.
 window.HiddenStudentsDialog = function HiddenStudentsDialog({ open, onClose }) {
     const { useState, useEffect } = React;
     const { Dialog, DialogTitle, DialogContent, DialogActions, Box, Typography, Button, TextField, Alert } = MaterialUI;
@@ -82,7 +82,7 @@ window.HiddenStudentsDialog = function HiddenStudentsDialog({ open, onClose }) {
                 {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
                 {!lists && !error && <Typography sx={{ fontSize: 13.5, color: 'text.secondary' }}>Loading…</Typography>}
                 {lists && section('Hidden', 'Not in any list, report or message. Their marks are kept.', lists.hidden, false)}
-                {lists && section('Not in attendance', 'Still shown in the lists.', lists.missing, true)}
+                {lists && section('Not on the attendance sheet', 'Still shown in the lists.', lists.missing, true)}
             </DialogContent>
             <DialogActions sx={{ px: 3, py: 1.5 }}>
                 <Button onClick={onClose} sx={{ textTransform: 'none', fontWeight: 700 }}>Close</Button>
