@@ -126,6 +126,7 @@
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
     );
     const TICK = 'M5 12.5l4.5 4.5L19 7';
+    const TICK_ALL = 'M2 12.5l4.5 4.5L16 7M12 16.5l.5.5L22 7';
     const SEARCH = 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2L20.5 20.5';
     const CLOSE = 'M6 6l12 12M18 6L6 18';
     const BACK = 'M15 5l-7 7 7 7';
@@ -157,7 +158,7 @@
                         aria-label={`Full marks for ${where}question ${label}`}
                         onClick={() => onChange(state === 'full' ? 0 : max)}
                     >
-                        <Icon d={TICK} size={24} />
+                        <Icon d={TICK} size={20} />
                     </button>
                 </div>
                 {open && (
@@ -234,6 +235,17 @@
             onTouch();
         };
         const setMark = (i, v) => commit({ marks: { ...marks, [setKey]: { ...current, [i]: v } } });
+        // Full marks for a whole subject. A second tap brings back the marks from before.
+        const beforeRef = useRef({});
+        const isFull = (items) => items.every((it) => (current[it.index] || 0) >= questionMax(it.q));
+        const toggleSection = (items) => {
+            const id = `${setKey}:${items[0].index}`;
+            const full = isFull(items);
+            const old = full ? beforeRef.current[id] || {} : Object.fromEntries(items.map((it) => [it.index, current[it.index] || 0]));
+            beforeRef.current[id] = full ? null : old;
+            const next = Object.fromEntries(items.map((it) => [it.index, full ? old[it.index] || 0 : questionMax(it.q)]));
+            commit({ marks: { ...marks, [setKey]: { ...current, ...next } } });
+        };
         const tickAll = () => commit({ marks: { ...marks, [setKey]: Object.fromEntries(questions.map((q, i) => [i, questionMax(q)])) } });
 
         const alreadyEntered = student.score !== '' && !dirty;
@@ -289,6 +301,12 @@
                                     {sec.letter && <i>{sec.letter}</i>}
                                     <span>{sec.subject || `Section ${sec.letter || si + 1}`}</span>
                                     <b>{fmt(sec.items.reduce((sum, it) => sum + (current[it.index] || 0), 0))}/{fmt(sec.items.reduce((sum, it) => sum + questionMax(it.q), 0))}</b>
+                                    <button
+                                        type="button" className="se-tick-all" aria-pressed={isFull(sec.items)} onClick={() => toggleSection(sec.items)}
+                                        aria-label={`Full marks for all of ${sec.subject || `section ${sec.letter || si + 1}`}`}
+                                    >
+                                        <Icon d={TICK_ALL} size={18} />
+                                    </button>
                                 </h3>
                             )}
                             <ol>
