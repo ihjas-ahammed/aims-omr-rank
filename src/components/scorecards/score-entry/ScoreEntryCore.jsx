@@ -161,7 +161,7 @@
                         <span className="se-q-mark"><b>{fmt(value)}</b>/{fmt(max)}</span>
                         <input
                             ref={sliderRef}
-                            type="range" min="0" max={max} step="0.5" value={value}
+                            type="range" min="0" max={max} step="0.1" value={value}
                             style={{ '--fill': `${(value / max) * 100}%` }}
                             onPointerDown={() => { byPointer.current = true; }}
                             onKeyDown={() => { byPointer.current = false; }}
@@ -214,7 +214,7 @@
                     <button type="button" onClick={() => step(0.5)} aria-label="Half a mark more">+</button>
                 </div>
                 <input
-                    type="range" min="0" max={limit} step="0.5" value={Math.min(limit, num)} aria-label="Total score slider"
+                    type="range" min="0" max={limit} step="0.1" value={Math.min(limit, num)} aria-label="Total score slider"
                     style={{ '--fill': `${Math.min(100, (num / limit) * 100)}%` }}
                     onChange={(e) => onChange(e.target.value)}
                 />

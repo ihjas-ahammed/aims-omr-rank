@@ -69,6 +69,20 @@
 .se-keys small { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--soft); }
 .se-keys button:active small { color: #fff; }
 
+/* feedback for the letter search: its button and the letters */
+.se-mode, .se-keys button, .se-prefix button { transition: background .12s, border-color .12s, color .12s, transform .12s; }
+.se-prefix button { border-radius: 8px; }
+@media (hover: hover) { /* on a touch screen, hover would stay after the tap */
+  .se-mode:hover { background: #e8effb !important; border-color: var(--blue) !important; color: var(--blue) !important; }
+  .se-mode[aria-pressed=true]:hover { background: #1d52a6 !important; border-color: #1d52a6 !important; color: #fff !important; }
+  .se-keys button:not(:active):hover { background: #e8effb; border-color: var(--blue); color: var(--blue); }
+  .se-prefix button:not(:disabled):hover { background: #e8effb; }
+}
+.se-mode:active { background: #cfdef7 !important; border-color: var(--blue) !important; color: var(--blue) !important; transform: scale(.94); }
+.se-mode[aria-pressed=true]:active { background: #173f82 !important; border-color: #173f82 !important; color: #fff !important; }
+.se-keys button:active { border-color: var(--blue); transform: scale(.94); }
+.se-prefix button:not(:disabled):active { background: #cfdef7; }
+
 /* student list */
 .se-list { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .se-list:empty { display: none; }
