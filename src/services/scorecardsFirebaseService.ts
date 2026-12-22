@@ -11,6 +11,7 @@ const LS_KEYS = {
   SENT_STATUS: 'aims_sc_cache_sent_v1',
   IMP_STUDENTS: 'aims_sc_cache_imp_students_v1',
   IMP_CONFIG: 'aims_sc_cache_imp_config_v1',
+  MISSING: 'aims_sc_cache_missing_v1',
 };
 
 export function escapeRtdbKey(key: string): string {
@@ -58,6 +59,7 @@ let examColumnsCache: Record<string, string[]> = readLsJson(LS_KEYS.EXAM_COLUMNS
 let sentStatusCache: Record<string, boolean> = readLsJson(LS_KEYS.SENT_STATUS, {});
 let impStudentsCache: Record<string, any> = readLsJson(LS_KEYS.IMP_STUDENTS, {});
 let impConfigCache: Record<string, any> = readLsJson(LS_KEYS.IMP_CONFIG, {});
+let missingCache: Record<string, string[]> = readLsJson(LS_KEYS.MISSING, {});
 
 let listenersStarted = false;
 let initialReadyPromise: Promise<void> | null = null;
@@ -87,6 +89,7 @@ export function ensureScorecardsRealtimeSync(): Promise<void> {
     subscribe('scorecard_sent_status', LS_KEYS.SENT_STATUS, (v) => { sentStatusCache = v; }, 'sent_status');
     subscribe('improvement_students', LS_KEYS.IMP_STUDENTS, (v) => { impStudentsCache = v; }, 'imp_students');
     subscribe('improvement_config', LS_KEYS.IMP_CONFIG, (v) => { impConfigCache = v; }, 'imp_config');
+    subscribe('missing_attendance', LS_KEYS.MISSING, (v) => { missingCache = v; }, 'attendance');
   }
 
   if (Object.keys(studentsCache).length > 0) {
@@ -101,6 +104,7 @@ export function ensureScorecardsRealtimeSync(): Promise<void> {
       get(ref(rtdb, 'scorecard_sent_status')).then((s) => { sentStatusCache = s.val() || {}; writeLsJson(LS_KEYS.SENT_STATUS, sentStatusCache); }),
       get(ref(rtdb, 'improvement_students')).then((s) => { impStudentsCache = s.val() || {}; writeLsJson(LS_KEYS.IMP_STUDENTS, impStudentsCache); }),
       get(ref(rtdb, 'improvement_config')).then((s) => { impConfigCache = s.val() || {}; writeLsJson(LS_KEYS.IMP_CONFIG, impConfigCache); }),
+      get(ref(rtdb, 'missing_attendance')).then((s) => { missingCache = s.val() || {}; writeLsJson(LS_KEYS.MISSING, missingCache); }),
     ]).then(() => {
       notifyRtdbUpdated('all');
     }).catch(() => {});
@@ -243,6 +247,12 @@ function matchStudentInAttendance(name: string, batch: string, usersList: Return
   return { matched: false, exact_name: false };
 }
 
+// The server names the students who are not in attendance: it also compares phone numbers, which stay on that computer.
+function isMissingInAttendance(name: string, file: string): boolean {
+  const names = missingCache[file.replace(/\.csv$/i, '').toUpperCase()] || [];
+  return Object.values(names).includes(name.trim().toUpperCase());
+}
+
 // Build virtual CSV structure for a given class file (e.g. "B2.csv")
 function buildClassTable(file: string) {
   const className = file.replace(/\.csv$/i, '').toUpperCase();
@@ -310,11 +320,28 @@ function buildClassTable(file: string) {
 
     const match = matchStudentInAttendance(String(st.data.name || ''), className, attUsers);
     attendance_matches[idx] = match;
-    in_attendance[idx] = attUsers.length === 0 ? true : Boolean(match.matched);
+    in_attendance[idx] = !isMissingInAttendance(String(st.data.name || ''), className);
     return row;
   });
 
   return { headers, rows, attendance_matches, in_attendance, classStudents };
+}
+
+// Every student of 'students' or 'hidden_students' with the newest mark.
+function studentList(node: Record<string, any>) {
+  return Object.entries<any>(node || {}).filter(([, s]) => s && typeof s === 'object').map(([escKey, s]) => {
+    const results = Object.entries<any>(s.exam_results || {}).filter(([, info]) => info && typeof info === 'object');
+    const date = (doc: string) => unescapeRtdbKey(doc).split('_')[0].split('-').reverse().join('-');
+    const last = results.reduce<[string, any] | null>((a, b) => (a && date(a[0]) >= date(b[0]) ? a : b), null);
+    return {
+      file: `${normalizeClassFromKey(escKey, s)}.csv`,
+      name: String(s.name || unescapeRtdbKey(escKey).split('::')[0]).trim(),
+      phone: String(s.whatsapp || s.phone || ''),
+      exam: last ? docIdToHeader(last[0], last[1]) : '',
+      score: last ? formatScoreCell(last[1].score) : '',
+      escKey,
+    };
+  }).sort((a, b) => a.file.localeCompare(b.file) || a.name.localeCompare(b.name));
 }
 
 type ClassStudent = { key: string; escKey: string; data: any };
@@ -603,6 +630,29 @@ export const scorecardsApi = {
     writeLsJson(LS_KEYS.STUDENTS, studentsCache);
     if (rtdb) await update(ref(rtdb), updates);
     return { status: 'success', success: true };
+  },
+
+  async getHiddenStudents() {
+    await ensureScorecardsRealtimeSync();
+    const hidden = rtdb ? (await get(ref(rtdb, 'hidden_students'))).val() || {} : {};
+    return { success: true, hidden: studentList(hidden), missing: studentList(studentsCache).filter((s) => isMissingInAttendance(s.name, s.file)) };
+  },
+
+  // Moves students with all their marks between students and hidden_students, so no list has them.
+  async setStudentsHidden(students: Array<{ file: string; name: string }>, hide: boolean) {
+    if (!rtdb) return { success: false, error: 'Not connected to Firebase' };
+    const [shown, hidden] = (await Promise.all(['students', 'hidden_students'].map((n) => get(ref(rtdb!, n))))).map((s) => s.val() || {});
+    const wanted = new Set(students.map((s) => `${s.name.trim()}::${s.file}`.toUpperCase()));
+    const updates: Record<string, any> = {};
+    for (const s of studentList(hide ? shown : hidden)) {
+      if (!wanted.has(`${s.name}::${s.file}`.toUpperCase())) continue;
+      const [a, b] = [hidden[s.escKey] || {}, shown[s.escKey] || {}];
+      const student = { ...a, ...b, exam_results: { ...a.exam_results, ...b.exam_results } };
+      updates[`students/${s.escKey}`] = hide ? null : student;
+      updates[`hidden_students/${s.escKey}`] = hide ? student : null;
+    }
+    if (Object.keys(updates).length > 0) await update(ref(rtdb), updates);
+    return this.getHiddenStudents();
   },
 
   async deleteStudent(file: string, rowIndex: number) {

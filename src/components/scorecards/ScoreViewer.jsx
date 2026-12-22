@@ -12,6 +12,7 @@ import './StatusBar.jsx';
 import './StudentCard.jsx';
 import './ExamReportModal.jsx';
 import './SpecialReportModal.jsx';
+import './HiddenStudentsDialog.jsx';
 
 if (typeof window !== 'undefined' && window.api && window.api.getWhatsAppConfig) {
     window.api.getWhatsAppConfig().then(cfg => {
@@ -1363,6 +1364,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     const [examReportOpen, setExamReportOpen] = useState(false);
     const [examReportModalReady, setExamReportModalReady] = useState(() => Boolean(window.ExamReportModal));
     const [specialReportOpen, setSpecialReportOpen] = useState(false);
+    const [hiddenStudentsOpen, setHiddenStudentsOpen] = useState(false);
     const [specialReportModalReady, setSpecialReportModalReady] = useState(() => Boolean(window.SpecialReportModal));
 
     // --- Manage Improvement Subjects states ---
@@ -2003,7 +2005,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     if (!res || !res.headers) return;
                     setFilesData(prev => {
                         const old = prev[file];
-                        if (!old || old.loading || JSON.stringify([old.headers, old.rows]) === JSON.stringify([res.headers, res.rows])) return prev;
+                        if (!old || old.loading || JSON.stringify([old.headers, old.rows, old.in_attendance]) === JSON.stringify([res.headers, res.rows, res.in_attendance])) return prev;
                         return {
                             ...prev,
                             [file]: {
@@ -4342,6 +4344,22 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 >
                     Export Contacts (VCF)
                 </Button>
+                <Button 
+                    size="small" 
+                    variant="outlined" 
+                    onClick={async () => {
+                        try {
+                            if (!window.HiddenStudentsDialog) await window.loadLazyComponent('HiddenStudentsDialog', '/static/js/components/HiddenStudentsDialog.js');
+                            setHiddenStudentsOpen(true);
+                        } catch (err) {
+                            alert('Could not open the hidden students: ' + err.message);
+                        }
+                    }}
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>visibility_off</span>}
+                    sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '6px', fontSize: 12.5 }}
+                >
+                    Hidden Students
+                </Button>
             </Box>
 
             <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
@@ -6200,6 +6218,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 />
             )}
 
+            {window.HiddenStudentsDialog && <window.HiddenStudentsDialog open={hiddenStudentsOpen} onClose={() => setHiddenStudentsOpen(false)} />}
             {(Boolean(window.SpecialReportModal) || specialReportModalReady) && window.SpecialReportModal && (
                 <window.SpecialReportModal
                     open={specialReportOpen}
