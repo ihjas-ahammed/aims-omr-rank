@@ -8,7 +8,8 @@
  *   getFiles()                          -> ['B2.csv', ...]
  *   getClassData(file)                  -> { headers, rows, improvement_metadata? }
  *   getAnswerKey(header, baseClass)     -> answer key object or null
- *   writeCell(file, row, col, value, { name, header }) -> { success } or { error }
+ *   getQuestionMarks(file, header)      -> { NAME: { set, marks } }, for exams with question-wise valuation
+ *   writeCell(file, row, col, value, { name, header }, { set, marks }?) -> { success } or { error }
  *   getAbsent(file, header)             -> names without a punch on the exam day, or null when not known
  *   subscribe(callback)                 -> unsubscribe function (data may have changed; 'attendance': only the punches)
  */
@@ -64,11 +65,14 @@
         if (answerKey.sets && typeof answerKey.sets === 'object') {
             const sets = Object.entries(answerKey.sets)
                 .filter(([, v]) => v && Array.isArray(v.questions) && v.questions.length > 0)
-                .map(([label, v]) => ({ label, questions: v.questions }));
+                .map(([label, v], i) => {
+                    const m = label.match(/\b([A-Z])\b$/i) || label.match(/set\s*([A-Z0-9]+)/i);
+                    return { key: (m ? m[1] : String.fromCharCode(65 + i)).toUpperCase(), label, questions: v.questions };
+                });
             if (sets.length > 0) return sets;
         }
         return Array.isArray(answerKey.questions) && answerKey.questions.length > 0
-            ? [{ label: 'Set A', questions: answerKey.questions }] : [];
+            ? [{ key: 'A', label: 'Set A', questions: answerKey.questions }] : [];
     }
 
     // A new subject or section letter starts a section. Each section has its own question numbers.
@@ -248,7 +252,7 @@
     }
 
     // ---------- student card ----------
-    function StudentCard({ student, exam, sets, keyState, record, defaultSet, onRecord, onSave, onSkip, onClose, onTouch }) {
+    function StudentCard({ student, exam, sets, keyState, questionWise, record, defaultSet, onRecord, onSave, onSkip, onClose, onTouch }) {
         // A stored breakdown is only trusted if it was never saved, or still matches the saved score.
         const usable = record && (record.saved === null || sameScore(record.saved, student.score));
         const [setIdx, setSetIdx] = useState(Math.min(usable ? record.set : defaultSet, Math.max(0, sets.length - 1)));
@@ -330,6 +334,7 @@
                         <h2>{student.name}</h2>
                         <p>
                             No. {student.no}
+                            {questionWise && <span className="se-qwise">Question-wise</span>}
                             {student.score !== '' && <span className="se-saved">{student.score === 'A' ? 'Marked absent' : `Entered: ${student.score}`}</span>}
                             {exam.improvement && student.registered === false && <span className="se-warn">Not registered for this exam</span>}
                         </p>
@@ -356,6 +361,8 @@
                 {keyState === 'loading' && <p className="se-note">Loading answer key…</p>}
                 {keyState === 'none' && <p className="se-note">This exam has no answer key yet, so enter the total.</p>}
                 {keyState === 'error' && <p className="se-note">Couldn't load the answer key. You can still enter the total.</p>}
+
+                {questionWise && byTotal && questions.length > 0 && <p className="se-note">Only the total is saved this way, not the marks of each question.</p>}
 
                 {byTotal ? (keyState !== 'loading' && (
                     <TotalPad max={student.max} value={manual || ''} onChange={(v) => commit({ manual: v })} />
@@ -465,7 +472,8 @@
         const [choosing, setChoosing] = useState(() => { const s = readLs(LS.setup, {}); return !s.file ? 'class' : !s.header ? 'exam' : ''; });
         const [data, setData] = useState(null);
         const [loadError, setLoadError] = useState('');
-        const [answerKey, setAnswerKey] = useState({ state: 'loading', sets: [] });
+        const [answerKey, setAnswerKey] = useState({ state: 'loading', sets: [], questionWise: false });
+        const [questionMarks, setQuestionMarks] = useState({ exam: '', names: {} });
         const [mode, setMode] = useState(() => readLs(LS.mode, 'type'));
         const [filter, setFilter] = useState('pending');
         const [query, setQuery] = useState('');
@@ -523,16 +531,26 @@
             }).catch(() => {});
         }, [api]);
         useEffect(loadAbsent, [file, header, loadAbsent]);
-        useEffect(() => api.subscribe((what) => { if (what !== 'attendance') loadClass(fileRef.current); loadAbsent(); }), [api, loadClass, loadAbsent]);
+
+        // The marks of every question, saved from any device.
+        const questionWise = answerKey.questionWise;
+        const loadQuestions = useCallback(() => {
+            if (!questionWise) return;
+            api.getQuestionMarks(file, header).then((names) => {
+                if (examRef.current === `${file}|${header}`) setQuestionMarks({ exam: `${file}|${header}`, names });
+            }).catch(() => {});
+        }, [api, file, header, questionWise]);
+        useEffect(loadQuestions, [loadQuestions]);
+        useEffect(() => api.subscribe((what) => { if (what !== 'attendance') { loadClass(fileRef.current); loadQuestions(); } loadAbsent(); }), [api, loadClass, loadQuestions, loadAbsent]);
 
         useEffect(() => {
             if (!file || !header) return undefined;
             let live = true;
-            setAnswerKey({ state: 'loading', sets: [] });
+            setAnswerKey({ state: 'loading', sets: [], questionWise: false });
             api.getAnswerKey(header, baseClass(file)).then((ak) => {
                 const sets = parseSets(ak);
-                if (live) setAnswerKey({ state: sets.length ? 'ready' : 'none', sets });
-            }).catch(() => { if (live) setAnswerKey({ state: 'error', sets: [] }); });
+                if (live) setAnswerKey({ state: sets.length ? 'ready' : 'none', sets, questionWise: Boolean(sets.length && ak.question_wise) });
+            }).catch(() => { if (live) setAnswerKey({ state: 'error', sets: [], questionWise: false }); });
             return () => { live = false; };
         }, [api, file, header]);
 
@@ -565,7 +583,7 @@
                         publishQueue();
                         return;
                     }
-                    const res = await api.writeCell(item.file, found[0], col, item.value, { name: item.name, header: item.header });
+                    const res = await api.writeCell(item.file, found[0], col, item.value, { name: item.name, header: item.header }, item.questions);
                     if (!res || res.error || res.success === false) throw new Error((res && res.error) || 'The score was not saved.');
                     changeRef.current += 1;
                     setData((d) => {
@@ -708,10 +726,23 @@
             const e = marksRef.current[examKey];
             return e ? e.students[id] : null;
         };
+        const keyOf = (set) => `${set}:${answerKey.sets[set].questions.length}`;
+        // Unsaved marks on this phone first, then the marks saved from any device while they add up to the score.
+        const recordFor = (s) => {
+            const own = recordOf(s.id);
+            const saved = questionMarks.exam === examKey ? questionMarks.names[s.name.toUpperCase()] : null;
+            const set = saved ? answerKey.sets.findIndex((x) => x.key === saved.set) : -1;
+            if ((own && own.saved === null) || set < 0 || answerKey.sets[set].questions.length !== saved.marks.length
+                || !sameScore(fmt(saved.marks.reduce((sum, m) => sum + m, 0)), s.score)) return own;
+            return { set, marks: { [keyOf(set)]: { ...saved.marks } }, manual: null, saved: s.score };
+        };
         const save = (student, value, rec) => {
             keepRecord(student.id, { ...rec, saved: value });
             setLastSet(rec.set);
-            enqueue({ id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
+            // A question without a tick counts 0, as in the total.
+            const questions = questionWise && rec.manual === null && value !== 'A'
+                ? { set: answerKey.sets[rec.set].key, marks: answerKey.sets[rec.set].questions.map((_, i) => (rec.marks[keyOf(rec.set)] || {})[i] || 0) } : undefined;
+            enqueue({ questions, id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
             setToast({ id: student.id, text: `${student.name}: ${value}` });
             startSearch(true);
         };
@@ -836,9 +867,9 @@
 
                     {!data ? (!loadError && <p className="se-note">Loading students…</p>) : active ? (
                         <StudentCard
-                            key={`${active.id}|${answerKey.state}`}
-                            student={active} exam={exam} sets={answerKey.sets} keyState={answerKey.state}
-                            record={recordOf(active.id)} defaultSet={lastSet}
+                            key={`${active.id}|${answerKey.state}|${questionMarks.exam === examKey}`}
+                            student={active} exam={exam} sets={answerKey.sets} keyState={answerKey.state} questionWise={questionWise}
+                            record={recordFor(active)} defaultSet={lastSet}
                             onRecord={(rec) => keepRecord(active.id, rec)}
                             onTouch={() => { if (selected !== active.id) setSelected(active.id); }}
                             onSave={(value, rec) => save(active, value, rec)}

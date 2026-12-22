@@ -13,6 +13,7 @@ const api = {
     return res.success ? res.answer_key : null;
   },
   getAbsent: (file: string, header: string) => scorecardsApi.getAbsent(file, header),
+  getQuestionMarks: async (file: string, header: string) => (await scorecardsApi.getQuestionMarks(file, header)).students,
   writeCell: scorecardsApi.writeCell,
   subscribe: (changed: (what?: string) => void) => {
     const tell = (e: Event) => changed((e as CustomEvent).detail?.scope);

@@ -13,6 +13,7 @@ import './StudentCard.jsx';
 import './ExamReportModal.jsx';
 import './SpecialReportModal.jsx';
 import './HiddenStudentsDialog.jsx';
+import './AnswerKeyJsonSection.jsx';
 
 if (typeof window !== 'undefined' && window.api && window.api.getWhatsAppConfig) {
     window.api.getWhatsAppConfig().then(cfg => {
@@ -1227,7 +1228,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     };
 
     // --- Adaptive Valuation Mode & Speedometer states ---
-    const [adaptiveMode, setAdaptiveMode] = useState(() => localStorage.getItem('aims_adaptive_valuation_mode') === 'true' || localStorage.getItem('aims_adaptive_plus_mode') === 'true');
+    const [adaptivePref, setAdaptivePref] = useState(() => localStorage.getItem('aims_adaptive_valuation_mode') === 'true' || localStorage.getItem('aims_adaptive_plus_mode') === 'true');
     const [showSpeed, setShowSpeed] = useState(() => localStorage.getItem('aims_show_speed_mode') === 'true');
     const cockpitRef = useRef(null);
     const [activeStudentKey, setActiveStudentKey] = useState(null);
@@ -1236,6 +1237,12 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     const [composeBuffer, setComposeBuffer] = useState('');
     const composeRef = useRef('');
     const appendCompose = (d) => { composeRef.current += d; setComposeBuffer(composeRef.current); };
+    // Exams with question-wise valuation open in Adaptive+ and keep the marks of every question.
+    const [questionWiseExams, setQuestionWiseExams] = useState([]);
+    const [adaptiveChoice, setAdaptiveChoice] = useState({});     // exam -> switched off or on here
+    const [questionMarks, setQuestionMarks] = useState({ exam: '', names: {} });
+    const savedQuestionsRef = useRef(() => null);
+    const waitForSavedRef = useRef('');     // the opened student whose saved marks are still loading
     // Adaptive+ Question-by-Question & Set state
     const [apAnswerKeyData, setApAnswerKeyData] = useState(null);
     const [apLoading, setApLoading] = useState(false);
@@ -2145,6 +2152,19 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         return '';
     }, [viewExam, allStudents, examOptions]);
 
+    // The server names the changed files, Firebase names the changed part.
+    useEffect(() => {
+        const load = () => api.getQuestionWiseExams().then(res => { if (res?.success) setQuestionWiseExams(res.exams); }).catch(() => {});
+        const changed = (e) => {
+            const { files, scope } = e.detail || {};
+            if (files ? files.some(f => f.endsWith('answer_keys.db')) : ['all', 'answer_keys'].includes(scope)) load();
+        };
+        load();
+        window.addEventListener('aims:rtdb-updated', changed);
+        window.addEventListener('aims:exams-updated', load);
+        return () => { window.removeEventListener('aims:rtdb-updated', changed); window.removeEventListener('aims:exams-updated', load); };
+    }, []);
+
     const activeExamDate = useMemo(() => {
         if (!effectiveExamHeader) return '';
         const parsed = window.parseColHeader ? window.parseColHeader(effectiveExamHeader) : null;
@@ -2703,7 +2723,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         }
     };
 
-    const handleQuickScoreSave = async (student, newScore, isFromAdaptive = false) => {
+    const handleQuickScoreSave = async (student, newScore, isFromAdaptive = false, questions = undefined) => {
         const trimmed = (newScore || '').trim();
         const hasValidScore = trimmed !== '';
         if (!isFromAdaptive && hasValidScore) {
@@ -2728,7 +2748,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         newRow[student.latestIdx] = newScore;
         const res = await api.updateCSVRow({
             file: student.file, row_index: student.rowIndex, row: newRow,
-            old_row: student.row, headers: filesData[student.file].headers
+            old_row: student.row, headers: filesData[student.file].headers, questions
         });
         if (res && (res.error || res.success === false)) {
             alert(`The mark for ${student.name} was not saved. ${res.error || ''}`);
@@ -2893,6 +2913,30 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         return firstPending || filteredStudents[0];
     }, [filteredStudents, activeStudentKey]);
 
+    // Each class can have another exam, so Adaptive+ follows the exam of the student being marked.
+    const examOf = (s) => `${s.latestHeader}::${s.file.replace(/\.csv$/i, '').split('_')[0].toUpperCase()}`;
+    const adaptiveFor = (exam) => (questionWiseExams.includes(exam) ? adaptiveChoice[exam] ?? true : adaptivePref);
+    const gradedExam = examOf(activeStudent || { latestHeader: effectiveExamHeader, file: selectedFiles[0] || '' });
+    const [gradedHeader, gradedBase] = gradedExam.split('::');
+    const gradedFile = activeStudent ? activeStudent.file : '';
+    const questionWise = questionWiseExams.includes(gradedExam);
+    const adaptiveMode = adaptiveFor(gradedExam);
+
+    useEffect(() => {
+        if (!questionWise || !gradedFile) return undefined;
+        const exam = `${gradedFile}|${gradedHeader}`;
+        let ended = false;
+        const load = () => api.getQuestionMarks(gradedFile, gradedHeader)
+            .then(res => { if (!ended && res?.success) setQuestionMarks({ exam, names: res.students }); }).catch(() => {});
+        const changed = (e) => {
+            const { files, scope } = e.detail || {};
+            if (files ? files.includes('question_marks.json') : scope === 'question_marks') load();
+        };
+        load();
+        window.addEventListener('aims:rtdb-updated', changed);
+        return () => { ended = true; window.removeEventListener('aims:rtdb-updated', changed); };
+    }, [questionWise, gradedHeader, gradedFile]);
+
     const activeStudentIndex = useMemo(() => {
         if (!activeStudent || !filteredStudents) return -1;
         return filteredStudents.findIndex(s => `${s.file}::${s.rowIndex}` === `${activeStudent.file}::${activeStudent.rowIndex}`);
@@ -2948,6 +2992,17 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     const selectStudentForGrading = useCallback((student) => {
         if (!student) return;
         setActiveStudentKey(`${student.file}::${student.rowIndex}`);
+        const saved = savedQuestionsRef.current(student);
+        waitForSavedRef.current = saved ? '' : `${student.file}::${student.rowIndex}`;
+        if (saved) {
+            restoredScoresRef.current = saved.marks;
+            currentScoresRef.current = saved.marks;
+            setApSetKey(saved.set);
+            setCurrentScores(saved.marks);
+            setApQuestionScores({ ...saved.marks });
+            setApQuestionIdx(0);
+            return;
+        }
         const restored = getRestoredScores(student);
         restoredScoresRef.current = restored.length > 0 ? restored : null;
         setCurrentScores(restored);
@@ -2958,7 +3013,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     // --- Adaptive+ Answer Key JSON loading & helpers ---
     const apSets = useMemo(() => {
         const ak = apAnswerKeyData?.answer_key;
-        if (!ak || typeof ak !== 'object') return [];
+        if (!ak || typeof ak !== 'object' || apAnswerKeyData.exam !== gradedExam) return [];
         if (ak.sets && typeof ak.sets === 'object' && !Array.isArray(ak.sets)) {
             const entries = Object.entries(ak.sets).filter(([, v]) => v && Array.isArray(v.questions) && v.questions.length > 0);
             if (entries.length > 0) {
@@ -2973,7 +3028,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             return [{ key: 'A', label: 'Set A', questions: ak.questions }];
         }
         return [];
-    }, [apAnswerKeyData]);
+    }, [apAnswerKeyData, gradedExam]);
 
     const apActiveSet = useMemo(() => {
         if (apSets.length === 0) return null;
@@ -3009,7 +3064,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         while (i < apActiveQuestions.length) {
             const q = apActiveQuestions[i];
             const m = getQuestionMaxMarks(q);
-            if (m === 1) {
+            if (m === 1 && !questionWise) {
                 const start = i;
                 while (i < apActiveQuestions.length && sectionOf[i] === sectionOf[start] && getQuestionMaxMarks(apActiveQuestions[i]) === 1) {
                     i++;
@@ -3053,7 +3108,17 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             st.sectionTitle = sections.length > 1 ? sections[st.section].title : '';
         });
         return steps;
-    }, [apActiveQuestions, getQuestionMaxMarks]);
+    }, [apActiveQuestions, getQuestionMaxMarks, questionWise]);
+
+    // The saved marks of every question, as long as they still add up to the student's total.
+    savedQuestionsRef.current = (student) => {
+        if (!questionWise || questionMarks.exam !== `${student.file}|${student.latestHeader}`) return null;
+        const saved = questionMarks.names[student.name.trim().toUpperCase()];
+        const set = saved && apSets.find(s => s.key === saved.set);
+        if (!set || set.questions.length !== saved.marks.length) return null;
+        const total = saved.marks.reduce((sum, m) => sum + m, 0);
+        return Math.abs(total - parseFloat(student.latestScore)) < 0.05 ? saved : null;
+    };
 
     const findStepIndexByQNum = useCallback((qNum) => {
         if (!apSteps.length) return 0;
@@ -3083,17 +3148,16 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
 
     // Keep Speedometer & Adaptive+ Answer Key JSON synced
     useEffect(() => {
-        if (!adaptiveMode || !effectiveExamHeader) {
+        if (!adaptiveMode || !gradedHeader) {
             if (!adaptiveMode) setApAnswerKeyData(null);
             return;
         }
         let cancelled = false;
         setApLoading(true);
-        const firstClass = (selectedFiles[0] || '').replace('.csv', '').split('_')[0];
-        api.getAnswerKeyJson(effectiveExamHeader, firstClass).then(res => {
+        api.getAnswerKeyJson(gradedHeader, gradedBase).then(res => {
             if (cancelled) return;
             if (res?.success && res.answer_key) {
-                setApAnswerKeyData(res);
+                setApAnswerKeyData({ ...res, exam: gradedExam });
                 setApQuestionIdx(0);
                 setApQuestionScores({});
                 if (res.answer_key.sets && typeof res.answer_key.sets === 'object') {
@@ -3112,7 +3176,14 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             if (!cancelled) setApLoading(false);
         });
         return () => { cancelled = true; };
-    }, [adaptiveMode, effectiveExamHeader, selectedFiles]);
+    }, [adaptiveMode, gradedExam]);
+
+    // The marks of the questions can arrive after the student was opened.
+    useEffect(() => {
+        if (activeStudent && waitForSavedRef.current === `${activeStudent.file}::${activeStudent.rowIndex}` && currentScores.length <= 1 && Object.keys(apQuestionScores).length === 0 && savedQuestionsRef.current(activeStudent)) {
+            selectStudentForGrading(activeStudent);
+        }
+    }, [apSets, questionMarks, activeStudentKey]);
 
     useEffect(() => {
         if (!adaptiveMode && !adaptivePlusMode && !showSpeed) return;
@@ -3395,10 +3466,16 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             return;
         }
 
+        // Every question gets a mark. One that was not marked counts 0, as in the total.
+        const marks = apSteps.map((_, i) => apQuestionScores[i] ?? 0);
+        const questions = questionWise && adaptivePlusMode && Object.keys(apQuestionScores).length > 0
+            && Math.abs(marks.reduce((sum, m) => sum + m, 0) - finalScore) < 0.05
+            ? { header: gradedHeader, set: apActiveSet.key, marks } : undefined;
+
         registerActivity();
         const searchValAtSaveStart = searchInputRef.current ? searchInputRef.current.value : '';
         try {
-            await handleQuickScoreSave(activeStudent, String(finalScore), true);
+            await handleQuickScoreSave(activeStudent, String(finalScore), true, questions);
 
             if (enterSends && window.sendQueue) {
                 const sendKey = `${activeStudent.file}::${activeStudent.rowIndex}::${activeStudent.latestIdx}`;
@@ -3448,6 +3525,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 ...prev
             ]);
             setSessionCompletedPapers(prev => prev + 1);
+            waitForSavedRef.current = '';
             currentScoresRef.current = [];
             setCurrentScores([]);
             setApQuestionScores({});
@@ -3461,7 +3539,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         } catch (err) {
             alert("Failed to save score: " + (err.message || err.toString()));
         }
-    }, [activeStudent, currentScores, activeMaxScore, registerActivity, handleQuickScoreSave, enterSends, sessionCompletedPapers, focusSearch]);
+    }, [activeStudent, currentScores, activeMaxScore, registerActivity, handleQuickScoreSave, enterSends, sessionCompletedPapers, focusSearch,
+        questionWise, adaptivePlusMode, apSteps, apQuestionScores, apActiveSet, gradedHeader]);
 
     const handleMarkAbsent = useCallback(async () => {
         if (!activeStudent) return;
@@ -3893,7 +3972,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
                     <Chip
                         icon={<span className="material-symbols-rounded" style={{ fontSize: 14, color: '#fff', marginLeft: '4px' }}>bolt</span>}
-                        label="Adaptive+"
+                        label={questionWise ? 'Adaptive+ · Question-wise' : 'Adaptive+'}
                         size="small"
                         sx={{ height: 22, fontSize: 11, fontWeight: 800, bgcolor: '#7c3aed', color: '#fff' }}
                     />
@@ -4447,6 +4526,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 setCurrentScores([]);
                                 setApQuestionScores({});
                                 setApQuestionIdx(0);
+                                waitForSavedRef.current = '';
                                 restoredScoresRef.current = null;
                             }
                             if (shiftDigit !== null) {
@@ -4682,7 +4762,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 <Button
                     size="small"
                     variant={adaptiveMode ? "contained" : "outlined"}
-                    onClick={() => setAdaptiveMode(prev => {
+                    onClick={() => questionWise ? setAdaptiveChoice(prev => ({ ...prev, [gradedExam]: !adaptiveMode })) : setAdaptivePref(prev => {
                         const next = !prev;
                         localStorage.setItem('aims_adaptive_valuation_mode', next ? 'true' : 'false');
                         localStorage.removeItem('aims_adaptive_plus_mode');
@@ -4984,7 +5064,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                     isActivePaper={isThisActive}
                                     onSelectActivePaper={() => selectStudentForGrading(s)}
                                     gradingPanel={(adaptiveMode || adaptivePlusMode) ? miniGradingPanel : null}
-                                    adaptiveMode={adaptiveMode || adaptivePlusMode}
+                                    adaptiveMode={adaptiveFor(examOf(s))}
                                     onActivity={registerActivity}
                                 />
                                 {isThisActive && adaptivePlusMode && adaptivePlusPanel}
@@ -5353,12 +5433,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             />
                         </>
                     )}
-                    <window.AnswerKeyJsonSection
-                        value={editAnswerKeyJsonText}
-                        onChange={handleEditAnswerKeyJsonChange}
-                        required={false}
-                        loadingExisting={editAkLoading}
-                    />
                 </DialogContent>
                 <DialogActions sx={{ px: 3, pb: 2 }}>
                     <Button onClick={() => setAddExamOpen(false)} sx={{ color: 'text.secondary', textTransform: 'none', fontWeight: 600 }}>Cancel</Button>

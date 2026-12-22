@@ -327,27 +327,45 @@ function buildClassTable(file: string) {
   return { headers, rows, attendance_matches, in_attendance, classStudents };
 }
 
-// The punches of one day, kept live while its exam is open.
-let punches: { day: string; ready: Promise<void>; present: Set<string>; stop: () => void } | null = null;
-function watchPunches(day: string) {
-  if (punches?.day === day) return punches;
-  punches?.stop();
-  const watch = { day, ready: Promise.resolve(), present: new Set<string>(), stop: () => {} };
+// One node that only the open exam needs, kept live until another one is opened.
+type Watch = { path: string; ready: Promise<void>; value: Record<string, any>; stop: () => void };
+const watches: Record<string, Watch> = {};
+function watchNode(slot: 'attendance' | 'question_marks', path: string): Watch {
+  if (watches[slot]?.path === path) return watches[slot];
+  watches[slot]?.stop();
+  const watch: Watch = { path, ready: Promise.resolve(), value: {}, stop: () => {} };
   watch.ready = new Promise((resolve, reject) => {
     let first = true;
-    watch.stop = onValue(ref(rtdb!, `attendance/daily/${day}`), (snap) => {
-      watch.present = new Set(Object.values<any>(snap.val() || {}).filter((r) => r && String(r.status || '').toLowerCase() === 'present').map((r) => String(r.enroll_number)));
-      if (!first) notifyRtdbUpdated('attendance');
+    watch.stop = onValue(ref(rtdb!, path), (snap) => {
+      watch.value = snap.val() || {};
+      if (!first) notifyRtdbUpdated(slot);
       first = false;
       resolve();
     }, (error) => {
-      if (punches === watch) punches = null;   // ask again next time
+      if (watches[slot] === watch) delete watches[slot];   // ask again next time
       reject(error);
     });
   });
-  punches = watch;
+  watches[slot] = watch;
   return watch;
 }
+
+// The marks of each question: question_marks/{exam}/{NAME::CLASS} = {set, marks, at}. The newest save wins.
+type Questions = { set: string; marks: number[] };
+const questionKey = (name: string, file: string) => escapeRtdbKey(`${String(name).trim().toUpperCase()}::${file.replace(/\.csv$/i, '').toUpperCase()}`);
+
+// They follow a renamed or moved student, and a renamed exam.
+async function copyQuestionMarks(copy: (exam: string, papers: Record<string, any>) => Record<string, any>, exam = '') {
+  if (!rtdb) return;
+  const node = (await get(ref(rtdb, exam ? `question_marks/${exam}` : 'question_marks'))).val() || {};
+  const updates: Record<string, any> = {};
+  for (const [key, papers] of Object.entries<any>(exam ? { [exam]: node } : node)) {
+    for (const [path, record] of Object.entries<any>(copy(key, papers || {}))) updates[`question_marks/${path}`] = { ...record, at: Date.now() };
+  }
+  if (Object.keys(updates).length > 0) await update(ref(rtdb), updates);
+}
+const followStudent = (oldKey: string, newKey: string) =>
+  copyQuestionMarks((exam, papers) => (oldKey !== newKey && papers[oldKey] ? { [`${exam}/${newKey}`]: papers[oldKey] } : {}));
 
 // Every student of 'students' or 'hidden_students' with the newest mark.
 function studentList(node: Record<string, any>) {
@@ -380,8 +398,12 @@ function answerKeyClass(file: string): string {
 }
 
 // Saves only the given cells, so marks entered elsewhere at the same time are kept.
-async function saveCells(st: ClassStudent, cells: Record<string, string>) {
+async function saveCells(st: ClassStudent, cells: Record<string, string>, questions?: Questions & { header: string }) {
   const updates: Record<string, any> = {};
+  const exam = questions ? headerToDocId(questions.header) : null;
+  if (questions && exam) {
+    updates[`question_marks/${escapeRtdbKey(exam)}/${questionKey(st.data.name, normalizeClassFromKey(st.escKey, st.data))}`] = { set: questions.set, marks: questions.marks, at: Date.now() };
+  }
   if (!st.data.exam_results) st.data.exam_results = {};
   for (const [header, value] of Object.entries(cells)) {
     const text = String(value ?? '').trim();
@@ -440,15 +462,16 @@ export const scorecardsApi = {
   },
 
   // One cell, for the phone entry screen. The row can move, so the student is matched by name.
-  async writeCell(file: string, rowIndex: number, colIndex: number, value: string, expected?: { name?: string; header?: string }) {
+  async writeCell(file: string, rowIndex: number, colIndex: number, value: string, expected?: { name?: string; header?: string }, questions?: Questions) {
     await ensureScorecardsRealtimeSync();
     const table = buildClassTable(file);
     const st = findStudent(table.classStudents, rowIndex, expected?.name);
     if (!st) return { error: 'Student row not found' };
-    return saveCells(st, { [expected?.header || table.headers[colIndex]]: value });
+    const header = expected?.header || table.headers[colIndex];
+    return saveCells(st, { [header]: value }, questions && { ...questions, header });
   },
 
-  async updateCSVRow(data: { file: string; row_index: number; row: string[]; old_row?: string[]; headers?: string[] }) {
+  async updateCSVRow(data: { file: string; row_index: number; row: string[]; old_row?: string[]; headers?: string[]; questions?: Questions & { header: string } }) {
     await ensureScorecardsRealtimeSync();
     const table = buildClassTable(data.file);
     const headers = data.headers || table.headers;
@@ -459,7 +482,7 @@ export const scorecardsApi = {
     data.row.forEach((value, i) => {
       if (i > 1 && i < headers.length && String(value ?? '') !== String(before[i] ?? '')) cells[i === 2 ? 'phone' : headers[i]] = value;
     });
-    return saveCells(st, cells);
+    return saveCells(st, cells, data.questions);
   },
 
   async addExamColumn(fileOrFiles: string | string[], date: string, subjectText: string, maxText: string | number, type: string, _subjectMax: any, answerKey: any) {
@@ -504,11 +527,21 @@ export const scorecardsApi = {
     const type = String(data.exam_type || '').toUpperCase();
     const prefix = type.includes('IMPROVEMENT') ? '#' : /CUMULATIVE|MODEL/.test(type) ? '*' : '';
     const newHeader = `${prefix}${String(data.date).trim()} ${String(data.subjects).trim().toUpperCase()} ${String(data.max_score).trim()}`;
-    for (const file of data.files || []) {
+    // Every class can have another exam, so only the classes with this one are changed.
+    const files: string[] = (data.files || []).filter((f: string) =>
+      (examColumnsCache?.[f.replace(/\.csv$/i, '').toUpperCase()] || []).includes(data.old_header));
+    for (const file of files) {
       const res: any = await this.renameExam(file, data.old_header, newHeader);
       if (res.error) return { success: false, error: res.error };
     }
-    for (const base of new Set<string>((data.files || []).map((f: string) => answerKeyClass(f)))) {
+    const oldExam = escapeRtdbKey(headerToDocId(data.old_header) || '');
+    const newExam = escapeRtdbKey(headerToDocId(newHeader) || '');
+    if (oldExam && newExam && oldExam !== newExam) {
+      const endings = files.map((f) => questionKey('', f));
+      await copyQuestionMarks((_, papers) => Object.fromEntries(Object.entries(papers)
+        .filter(([key]) => endings.some((end: string) => key.endsWith(end))).map(([key, record]) => [`${newExam}/${key}`, record])), oldExam);
+    }
+    for (const base of new Set<string>(files.map((f) => answerKeyClass(f)))) {
       const old = answerKeysCache?.[escapeRtdbKey(`${data.old_header}::${base}`)];
       const answerKey = data.answer_key_json || old?.answer_key;
       if (answerKey) {
@@ -648,6 +681,7 @@ export const scorecardsApi = {
     }
     studentsCache[newEscKey] = updated;
     updates[`students/${newEscKey}`] = updated;
+    await followStudent(questionKey(existing.name || data.old_name, file), questionKey(data.new_name, file));
 
     writeLsJson(LS_KEYS.STUDENTS, studentsCache);
     if (rtdb) await update(ref(rtdb), updates);
@@ -662,14 +696,15 @@ export const scorecardsApi = {
     if (!p || !rtdb) return null;
     const now = new Date();
     const year = now.getFullYear() - (new Date(now.getFullYear(), p.month - 1, p.day) > now ? 1 : 0);
-    const watch = watchPunches(`${year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`);
+    const watch = watchNode('attendance', `attendance/daily/${year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`);
     await watch.ready;
+    const present = new Set(Object.values<any>(watch.value).filter((r) => r && String(r.status || '').toLowerCase() === 'present').map((r) => String(r.enroll_number)));
     const users = buildAttendanceUsersList();
     const named = buildClassTable(file).classStudents.map((s) => String(s.data.name || '').trim()).filter(Boolean)
       .map((name) => ({ name, match: matchStudentInAttendance(name, file, users) as any }));
     const ids = named.map((s) => s.match.enroll).filter(Boolean);
-    if (!ids.some((id) => watch.present.has(id))) return null;
-    return named.filter(({ name, match }) => match.matched && !watch.present.has(match.enroll)
+    if (!ids.some((id) => present.has(id))) return null;
+    return named.filter(({ name, match }) => match.matched && !present.has(match.enroll)
       && (ids.filter((id) => id === match.enroll).length === 1 || normalizeName(name) === normalizeName(match.db_name))).map((s) => s.name);
   },
 
@@ -715,6 +750,7 @@ export const scorecardsApi = {
     const targetCls = targetFile.replace(/\.csv$/i, '').toUpperCase();
     const newEscKey = escapeRtdbKey(`${st.data.name}::${targetCls}`);
     const moved = { ...st.data, class: targetCls, data_key: targetCls };
+    await followStudent(questionKey(st.data.name, sourceFile), questionKey(st.data.name, targetFile));
     delete studentsCache[st.escKey];
     studentsCache[newEscKey] = moved;
     writeLsJson(LS_KEYS.STUDENTS, studentsCache);
@@ -772,11 +808,31 @@ export const scorecardsApi = {
     return { success: true, found: true, ...found };
   },
 
+  // 'header::CLASS' of the exams whose marks are saved for each question.
+  async getQuestionWiseExams() {
+    await ensureScorecardsRealtimeSync();
+    return { success: true, exams: Object.values<any>(answerKeysCache || {}).filter((k) => k?.answer_key?.question_wise).map((k) => `${k.exam_header}::${k.base_class}`) };
+  },
+
+  // {NAME: {set, marks}} of one class and exam.
+  async getQuestionMarks(file: string, header: string): Promise<{ success: boolean; students: Record<string, Questions> }> {
+    const exam = headerToDocId(header);
+    if (!exam || !rtdb) return { success: false, students: {} };
+    const watch = watchNode('question_marks', `question_marks/${escapeRtdbKey(exam)}`);
+    await watch.ready;
+    const ending = questionKey('', file);
+    return { success: true, students: Object.fromEntries(Object.entries<any>(watch.value).filter(([key, r]) => key.endsWith(ending) && Array.isArray(r?.marks))
+      .map(([key, r]) => [unescapeRtdbKey(key.slice(0, -ending.length)), { set: r.set, marks: r.marks }])) };
+  },
+
   async saveAnswerKeyJson(payload: any) {
     await ensureScorecardsRealtimeSync();
     const examHeader = String(payload.exam_header || '').trim();
     const baseClass = String(payload.base_class || '').trim().toUpperCase();
-    const ak = typeof payload.answer_key === 'string' ? JSON.parse(payload.answer_key) : payload.answer_key;
+    let ak = typeof payload.answer_key === 'string' ? JSON.parse(payload.answer_key) : payload.answer_key;
+    if (ak && ak.question_wise === undefined && answerKeysCache[escapeRtdbKey(`${examHeader}::${baseClass}`)]?.answer_key?.question_wise) {
+      ak = { ...ak, question_wise: true };   // another key was pasted, the setting stays
+    }
     let qCount = 0;
     if (ak?.sets && typeof ak.sets === 'object') {
       const firstSet: any = Object.values(ak.sets)[0];
@@ -805,7 +861,7 @@ export const scorecardsApi = {
     return { success: true, question_count: qCount };
   },
 
-  async generateAnswerKeyJson(formData: FormData) {
+  async generateAnswerKeyJson({ files = [] }: { files?: File[] | null }) {
     const apiKey =
       (typeof process !== 'undefined' && (process as any).env?.GEMINI_API_KEY) ||
       import.meta.env.VITE_GEMINI_API_KEY ||
@@ -814,10 +870,9 @@ export const scorecardsApi = {
     if (!apiKey) {
       throw new Error('Gemini API key not configured. Set localStorage aims_gemini_api_key or VITE_GEMINI_API_KEY.');
     }
-    const prompt = String(formData.get('prompt') || (window as any).AIMS_VALUATION_PROMPT || '');
-    const files = formData.getAll('files') as File[];
+    const prompt = String((window as any).AIMS_VALUATION_PROMPT || '');
     const parts: any[] = [{ text: prompt }];
-    for (const file of files) {
+    for (const file of files || []) {
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
       let bin = '';
@@ -835,13 +890,7 @@ export const scorecardsApi = {
       contents: [{ role: 'user', parts }],
     });
     const text = (resp.text || '').replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-    const parsed = JSON.parse(text);
-    const examHeader = String(formData.get('exam_header') || '').trim();
-    const baseClass = String(formData.get('base_class') || '').trim();
-    if (examHeader) {
-      await this.saveAnswerKeyJson({ exam_header: examHeader, base_class: baseClass, answer_key: parsed });
-    }
-    return { success: true, answer_key: parsed };
+    return { success: true, answer_key: JSON.parse(text) };
   },
 
   async matchAttendanceNames(file: string, students: Array<{ rowIndex: number; name: string; phone?: string }>) {
