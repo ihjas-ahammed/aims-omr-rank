@@ -12,10 +12,12 @@ const api = {
     const res: any = await scorecardsApi.getAnswerKeyJson(header, baseClass);
     return res.success ? res.answer_key : null;
   },
+  getAbsent: (file: string, header: string) => scorecardsApi.getAbsent(file, header),
   writeCell: scorecardsApi.writeCell,
-  subscribe: (changed: () => void) => {
-    window.addEventListener('aims:rtdb-updated', changed);
-    return () => window.removeEventListener('aims:rtdb-updated', changed);
+  subscribe: (changed: (what?: string) => void) => {
+    const tell = (e: Event) => changed((e as CustomEvent).detail?.scope);
+    window.addEventListener('aims:rtdb-updated', tell);
+    return () => window.removeEventListener('aims:rtdb-updated', tell);
   },
 };
 

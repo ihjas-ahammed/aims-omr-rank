@@ -327,6 +327,28 @@ function buildClassTable(file: string) {
   return { headers, rows, attendance_matches, in_attendance, classStudents };
 }
 
+// The punches of one day, kept live while its exam is open.
+let punches: { day: string; ready: Promise<void>; present: Set<string>; stop: () => void } | null = null;
+function watchPunches(day: string) {
+  if (punches?.day === day) return punches;
+  punches?.stop();
+  const watch = { day, ready: Promise.resolve(), present: new Set<string>(), stop: () => {} };
+  watch.ready = new Promise((resolve, reject) => {
+    let first = true;
+    watch.stop = onValue(ref(rtdb!, `attendance/daily/${day}`), (snap) => {
+      watch.present = new Set(Object.values<any>(snap.val() || {}).filter((r) => r && String(r.status || '').toLowerCase() === 'present').map((r) => String(r.enroll_number)));
+      if (!first) notifyRtdbUpdated('attendance');
+      first = false;
+      resolve();
+    }, (error) => {
+      if (punches === watch) punches = null;   // ask again next time
+      reject(error);
+    });
+  });
+  punches = watch;
+  return watch;
+}
+
 // Every student of 'students' or 'hidden_students' with the newest mark.
 function studentList(node: Record<string, any>) {
   return Object.entries<any>(node || {}).filter(([, s]) => s && typeof s === 'object').map(([escKey, s]) => {
@@ -630,6 +652,25 @@ export const scorecardsApi = {
     writeLsJson(LS_KEYS.STUDENTS, studentsCache);
     if (rtdb) await update(ref(rtdb), updates);
     return { status: 'success', success: true };
+  },
+
+  // Names that did not punch on the day of the exam. null: no attendance for that day.
+  // A student without an own attendance ID is never called absent.
+  async getAbsent(file: string, header: string): Promise<string[] | null> {
+    await ensureScorecardsRealtimeSync();
+    const p = parseHeaderParts(header);
+    if (!p || !rtdb) return null;
+    const now = new Date();
+    const year = now.getFullYear() - (new Date(now.getFullYear(), p.month - 1, p.day) > now ? 1 : 0);
+    const watch = watchPunches(`${year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`);
+    await watch.ready;
+    const users = buildAttendanceUsersList();
+    const named = buildClassTable(file).classStudents.map((s) => String(s.data.name || '').trim()).filter(Boolean)
+      .map((name) => ({ name, match: matchStudentInAttendance(name, file, users) as any }));
+    const ids = named.map((s) => s.match.enroll).filter(Boolean);
+    if (!ids.some((id) => watch.present.has(id))) return null;
+    return named.filter(({ name, match }) => match.matched && !watch.present.has(match.enroll)
+      && (ids.filter((id) => id === match.enroll).length === 1 || normalizeName(name) === normalizeName(match.db_name))).map((s) => s.name);
   },
 
   async getHiddenStudents() {

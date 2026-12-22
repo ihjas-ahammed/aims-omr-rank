@@ -9,12 +9,13 @@
  *   getClassData(file)                  -> { headers, rows, improvement_metadata? }
  *   getAnswerKey(header, baseClass)     -> answer key object or null
  *   writeCell(file, row, col, value, { name, header }) -> { success } or { error }
- *   subscribe(callback)                 -> unsubscribe function (data may have changed)
+ *   getAbsent(file, header)             -> names without a punch on the exam day, or null when not known
+ *   subscribe(callback)                 -> unsubscribe function (data may have changed; 'attendance': only the punches)
  */
 (function () {
     const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React;
 
-    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue', runOn: 'aims_se_run_on' };
+    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue', runOn: 'aims_se_run_on', showAbsent: 'aims_se_show_absent' };
     const readLs = (key, fallback) => {
         try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
     };
@@ -468,6 +469,8 @@
         const [mode, setMode] = useState(() => readLs(LS.mode, 'type'));
         const [filter, setFilter] = useState('pending');
         const [query, setQuery] = useState('');
+        const [absent, setAbsent] = useState({ exam: '', names: null });
+        const [showAbsent, setShowAbsent] = useState(() => readLs(LS.showAbsent, false));
         const [path, setPath] = useState([]);
         const [selected, setSelected] = useState('');
         const [lastSet, setLastSet] = useState(0);
@@ -507,7 +510,20 @@
             }
         }, [api]);
         useEffect(() => { loadClass(file); }, [file, loadClass]);
-        useEffect(() => api.subscribe(() => loadClass(fileRef.current)), [api, loadClass]);
+
+        // Who did not punch on the exam day. Without an answer nobody is hidden.
+        const examRef = useRef('');
+        examRef.current = `${file}|${header}`;
+        const loadAbsent = useCallback(() => {
+            const wanted = examRef.current;
+            const at = wanted.indexOf('|');
+            if (!wanted.slice(0, at) || !wanted.slice(at + 1)) return;
+            api.getAbsent(wanted.slice(0, at), wanted.slice(at + 1)).then((names) => {
+                if (examRef.current === wanted) setAbsent({ exam: wanted, names: names ? new Set(names.map((n) => n.toUpperCase())) : null });
+            }).catch(() => {});
+        }, [api]);
+        useEffect(loadAbsent, [file, header, loadAbsent]);
+        useEffect(() => api.subscribe((what) => { if (what !== 'attendance') loadClass(fileRef.current); loadAbsent(); }), [api, loadClass, loadAbsent]);
 
         useEffect(() => {
             if (!file || !header) return undefined;
@@ -608,8 +624,9 @@
         }, [data, file]);
         const exam = exams.find((e) => e.header === header) || null;
 
-        const students = useMemo(() => {
+        const everyone = useMemo(() => {
             if (!exam) return [];
+            const away = absent.exam === `${file}|${header}` ? absent.names : null;
             const col = data.headers.indexOf(header);
             const meta = (data.improvement_metadata && data.improvement_metadata.student_scores_meta) || {};
             const waiting = new Map(queue.map((q) => [q.id, q.value]));
@@ -618,30 +635,36 @@
                 const phone = String(r[2] || '').trim();
                 const id = [file, header, name, phone].join('|');
                 const imp = exam.improvement && meta[name] ? meta[name][header] : null;
+                const score = waiting.has(id) ? waiting.get(id) : cleanScore(r[col]);
                 return {
                     id, name, phone, no: String(r[0] || i + 1).trim(), starts: startsOf(name),
-                    score: waiting.has(id) ? waiting.get(id) : cleanScore(r[col]),
+                    score,
+                    away: Boolean(away && score === '' && away.has(name.toUpperCase())),     // a mark proves the student was there
                     max: imp && imp.max_score > 0 ? imp.max_score : exam.max,
                     registered: imp ? Boolean(imp.is_registered && imp.max_score > 0) : undefined,
                 };
             }).filter((s) => s.name).sort((a, b) => a.name.localeCompare(b.name));
-        }, [data, exam, file, header, queue]);
+        }, [data, exam, file, header, queue, absent]);
+        const awayCount = everyone.filter((s) => s.away).length;
+        const students = useMemo(() => (showAbsent ? everyone : everyone.filter((s) => !s.away)), [everyone, showAbsent]);
 
         const pending = useMemo(() => students.filter((s) => s.score === ''), [students]);
         const pool = filter === 'pending' ? pending : students;
         const letters = mode === 'letters';
         const prefix = path.length ? path[path.length - 1] : '';
 
-        const results = useMemo(() => {
+        const [results, hiddenHits] = useMemo(() => {
             if (letters) {
                 // First names first, then names where a later part matches.
                 const first = (s) => s.starts[0].startsWith(prefix);
                 const found = pool.filter((s) => s.starts.some((n) => n.startsWith(prefix)));
-                return prefix ? [...found.filter(first), ...found.filter((s) => !first(s))] : pool;
+                return [prefix ? [...found.filter(first), ...found.filter((s) => !first(s))] : pool, []];
             }
             const q = query.trim().toUpperCase();
-            if (!q) return pool;
-            if (/^\d+$/.test(q)) return students.filter((s) => s.no.startsWith(q));
+            if (!q) return [pool, []];
+            // Absent students are found too, in case somebody forgot to punch, but listed last.
+            const split = (found) => [found.filter((s) => showAbsent || !s.away), found.filter((s) => !showAbsent && s.away)];
+            if (/^\d+$/.test(q)) return split(everyone.filter((s) => s.no.startsWith(q)));
             const words = q.split(/\s+/);
             // Typing always searches everyone: names that start with the text first, then later words.
             const rank = (s) => {
@@ -651,11 +674,11 @@
                 if (words.every((w) => parts.some((p) => p.startsWith(w)))) return 1;
                 return n.includes(q) ? 2 : 9;
             };
-            return students.map((s) => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, s]) => s);
-        }, [letters, pool, prefix, query, students]);
+            return split(everyone.map((s) => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, s]) => s));
+        }, [letters, pool, prefix, query, everyone, showAbsent]);
 
         const searching = letters ? prefix !== '' : query.trim().length >= 2;
-        const active = students.find((s) => s.id === selected) || (!selected && searching && results.length === 1 ? results[0] : null);
+        const active = everyone.find((s) => s.id === selected) || (!selected && searching && results.length === 1 && !hiddenHits.length ? results[0] : null);
 
         // --- actions ---
         const startSearch = (focus) => {
@@ -706,6 +729,7 @@
             setChoosing(step);
             startSearch(false);
         };
+        const switchAbsent = () => { writeLs(LS.showAbsent, !showAbsent); setShowAbsent(!showAbsent); setPath([]); };
         const switchMode = () => {
             const next = letters ? 'type' : 'letters';
             setMode(next);
@@ -824,19 +848,22 @@
                     ) : (
                         <React.Fragment>
                             {(letters || !query.trim()) && (
+                                <div className="se-filters">
                                 <div className="se-seg se-filter" role="group" aria-label="Which students to list">
                                     <button type="button" aria-pressed={filter === 'pending'} onClick={() => { setFilter('pending'); setPath([]); }}>Not entered ({pending.length})</button>
                                     <button type="button" aria-pressed={filter === 'all'} onClick={() => { setFilter('all'); setPath([]); }}>All ({students.length})</button>
                                 </div>
+                                {awayCount > 0 && <button type="button" className="se-chip" aria-pressed={!showAbsent} onClick={switchAbsent}>{showAbsent ? 'Hide' : 'Hidden:'} {awayCount} absent</button>}
+                                </div>
                             )}
                             {letters && pool.length > 0 && <LetterPicker students={pool} path={path} onPath={setPath} />}
-                            {results.length === 0 && (
+                            {results.length + hiddenHits.length === 0 && (
                                 <p className="se-note">
                                     {query.trim() ? `No student matches "${query.trim()}".` : filter === 'pending' && students.length ? 'Every score is entered for this exam.' : 'No students in this class.'}
                                 </p>
                             )}
                             <ul className="se-list">
-                                {results.map((s) => {
+                                {[...results, ...hiddenHits].map((s) => {
                                     const rec = recordOf(s.id);
                                     const draft = rec && rec.saved === null;
                                     return (
@@ -845,6 +872,7 @@
                                                 <span className="se-no">{s.no}</span>
                                                 <span className="se-name">{s.name}</span>
                                                 {draft && <span className="se-draft">Not saved</span>}
+                                                {s.away && <span className="se-away">No punch that day</span>}
                                                 {s.score !== '' && <span className="se-score">{s.score === 'A' ? 'Absent' : s.score}</span>}
                                             </button>
                                         </li>

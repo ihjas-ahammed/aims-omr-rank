@@ -105,6 +105,9 @@
 .se-tools .se-seg button { padding: 0 9px; }
 .se-chip { min-height: 36px; padding: 0 10px; border: 1px solid var(--line) !important; border-radius: 9px; font-weight: 700 !important; }
 .se-chip[aria-pressed=true] { border-color: var(--ink) !important; background: var(--ink); color: var(--card); }
+.se-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
+.se-filters .se-filter { margin-bottom: 0; }
+.se-away { flex: none; font-size: 12px; font-weight: 700; color: var(--soft); }
 .se-sec-toggle small { margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--soft); }
 .se-card > .se-note { padding: 2px 12px 12px; }
 
