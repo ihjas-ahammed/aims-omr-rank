@@ -1987,6 +1987,36 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         });
     }, [selectedFiles]);
 
+    // Reload the open classes when another device changes them.
+    useEffect(() => {
+        let timer = null;
+        const reload = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => selectedFiles.forEach(file => {
+                api.getCSVData(file).then(res => {
+                    if (!res || !res.headers) return;
+                    setFilesData(prev => {
+                        const old = prev[file];
+                        if (!old || old.loading || JSON.stringify([old.headers, old.rows]) === JSON.stringify([res.headers, res.rows])) return prev;
+                        return {
+                            ...prev,
+                            [file]: {
+                                ...old,
+                                headers: res.headers,
+                                rows: res.rows || [],
+                                in_attendance: res.in_attendance || [],
+                                attendance_matches: res.attendance_matches || [],
+                                improvementMetadata: res.improvement_metadata || old.improvementMetadata
+                            }
+                        };
+                    });
+                }).catch(() => {});
+            }), 400);
+        };
+        window.addEventListener('aims:rtdb-updated', reload);
+        return () => { clearTimeout(timer); window.removeEventListener('aims:rtdb-updated', reload); };
+    }, [selectedFiles]);
+
     const loadingCount = selectedFiles.filter(f => filesData[f] && filesData[f].loading).length;
 
     // Distinct exam columns across the selected files, sorted in date order, for the date selector.
@@ -2635,7 +2665,14 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         const newRow = [...student.row];
         while (newRow.length <= student.latestIdx) newRow.push('');
         newRow[student.latestIdx] = newScore;
-        await api.updateCSVRow({ file: student.file, row_index: student.rowIndex, row: newRow });
+        const res = await api.updateCSVRow({
+            file: student.file, row_index: student.rowIndex, row: newRow,
+            old_row: student.row, headers: filesData[student.file].headers
+        });
+        if (res && (res.error || res.success === false)) {
+            alert(`The mark for ${student.name} was not saved. ${res.error || ''}`);
+            return;
+        }
         setFilesData(prev => ({
             ...prev,
             [student.file]: {

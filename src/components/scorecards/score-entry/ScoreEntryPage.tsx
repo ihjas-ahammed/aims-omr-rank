@@ -12,8 +12,7 @@ const api = {
     const res: any = await scorecardsApi.getAnswerKeyJson(header, baseClass);
     return res.success ? res.answer_key : null;
   },
-  writeCell: (file: string, row: number, col: number, value: string) =>
-    scorecardsApi.updateCSVRow(file, row, col, value),
+  writeCell: scorecardsApi.writeCell,
   subscribe: (changed: () => void) => {
     window.addEventListener('aims:rtdb-updated', changed);
     return () => window.removeEventListener('aims:rtdb-updated', changed);

@@ -435,7 +435,11 @@ window.StudentCard = function StudentCard({ headers, row, rowIndex, filename, at
         if (draft[1].trim() !== row[1].trim()) {
             await api.renameStudent(row[1], draft[1], filename);
         } else {
-            await api.updateCSVRow({ file: filename, row_index: rowIndex, row: draft });
+            const res = await api.updateCSVRow({ file: filename, row_index: rowIndex, row: draft, old_row: row, headers });
+            if (res && (res.error || res.success === false)) {
+                alert(`Not saved. ${res.error || ''}`);
+                return;
+            }
         }
         onSave(rowIndex, draft);
     };

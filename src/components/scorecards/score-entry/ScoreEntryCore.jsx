@@ -8,7 +8,7 @@
  *   getFiles()                          -> ['B2.csv', ...]
  *   getClassData(file)                  -> { headers, rows, improvement_metadata? }
  *   getAnswerKey(header, baseClass)     -> answer key object or null
- *   writeCell(file, row, col, value)    -> { success } or { error }
+ *   writeCell(file, row, col, value, { name, header }) -> { success } or { error }
  *   subscribe(callback)                 -> unsubscribe function (data may have changed)
  */
 (function () {
@@ -444,7 +444,7 @@
                         publishQueue();
                         return;
                     }
-                    const res = await api.writeCell(item.file, found[0], col, item.value);
+                    const res = await api.writeCell(item.file, found[0], col, item.value, { name: item.name, header: item.header });
                     if (!res || res.error || res.success === false) throw new Error((res && res.error) || 'The score was not saved.');
                     changeRef.current += 1;
                     setData((d) => {

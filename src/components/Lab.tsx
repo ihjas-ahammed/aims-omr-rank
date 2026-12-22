@@ -1,387 +1,155 @@
-import React from 'react';
-import { ArrowLeft, Crop, Beaker, ChevronRight, MonitorPlay, BookOpen, CalendarDays, ListOrdered, FileCheck, FileText, Receipt, CloudUpload, BarChart2, FileSignature, Presentation, ClipboardList, Moon, Calculator, Zap, GraduationCap, Image as ImageIcon } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  BarChart2, BookOpen, CalendarDays, Calculator, CheckSquare, ClipboardList, CloudUpload, Crop, FileCheck, FileSignature,
+  FileText, Fingerprint, GraduationCap, HandCoins, Image as ImageIcon, IdCard, ListOrdered, MonitorPlay, Moon, Presentation,
+  Receipt, RefreshCw, Search, Smartphone, TrendingUp, Zap, type LucideIcon,
+} from 'lucide-react';
+import type { ViewState } from '../App';
 
-interface LabProps {
-  onNavigate: (view: 'lab-crop' | 'lab-exams' | 'admin-online-exams' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-qp-maker' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-descriptive' | 'lab-aims-present' | 'home' | 'lab-improvement-responses' | 'lab-compensation-responses' | 'lab-revaluation-responses' | 'teacher-log-form' | 'study-progress-form' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-admin' | 'plusone-progress-form' | 'note-checking' | 'study-day-poster') => void;
+interface Page {
+  title: string;
+  about: string;
+  icon: LucideIcon;
+  view: ViewState;
+  path?: string;
+  admin?: ViewState;
+  words?: string;
 }
 
-export default function Lab({ onNavigate }: LabProps) {
+// Every page of the app. Add new pages here so they can be found from the home page.
+const GROUPS: { name: string; pages: Page[] }[] = [
+  {
+    name: 'Marks and attendance',
+    pages: [
+      { title: 'Phone score entry', about: 'Pick a class and exam, tick marks, save, next', icon: Smartphone, view: 'score-entry', words: 'marks adaptive mobile' },
+      { title: 'Scorecards', about: 'Marks, exams, answer keys and reports by class', icon: IdCard, view: 'scorecards', words: 'dashboard students' },
+      { title: 'Attendance', about: 'Daily attendance from the biometric devices', icon: Fingerprint, view: 'atd', words: 'atd present absent' },
+      { title: 'Score analysis', about: 'Charts and printed records from score sheets', icon: BarChart2, view: 'lab-score-analysis', words: 'csv' },
+      { title: 'ATR list', about: 'Rankings and hat-tricks from exam Excel files', icon: ListOrdered, view: 'lab-atr-list', words: 'rank' },
+      { title: 'Improvement scores', about: 'Improvement exam scores', icon: TrendingUp, view: 'improvement-score', admin: 'improvement-score-admin' },
+    ],
+  },
+  {
+    name: 'Exams',
+    pages: [
+      { title: 'OMR grading', about: 'Grade OMR sheets and make rank lists', icon: FileCheck, view: 'home', words: 'evaluate sheet rank' },
+      { title: 'Descriptive evaluation', about: 'Grade handwritten answer sheets', icon: FileSignature, view: 'lab-descriptive', words: 'answer sheet' },
+      { title: 'Online exams', about: 'Run exams and grade uploaded answers', icon: MonitorPlay, view: 'admin-online-exams', words: 'mcq' },
+      { title: 'Practice exams', about: 'Set up exams and see their results', icon: ClipboardList, view: 'lab-exams', words: 'test' },
+      { title: 'Question paper maker', about: 'Build question papers and export them', icon: FileText, view: 'lab-qp-maker', words: 'qp' },
+      { title: 'Auto crop', about: 'Straighten and crop photos of sheets', icon: Crop, view: 'lab-crop', words: 'image scan' },
+    ],
+  },
+  {
+    name: 'Study progress',
+    pages: [
+      { title: 'Note checking', about: 'Tick chapters whose notes are complete', icon: CheckSquare, view: 'note-checking' },
+      { title: 'Course progress', about: 'Chapters taught, discussed and revised', icon: BookOpen, view: 'lab-course-progress', words: 'tcr' },
+      { title: "Teacher's log", about: 'Chapters taught in each batch', icon: ClipboardList, view: 'teacher-log-form', admin: 'teacher-log-admin' },
+      { title: 'Student progress', about: 'Chapter log that students fill in', icon: ClipboardList, view: 'study-progress-form', admin: 'study-progress-admin' },
+      { title: 'Plus One progress', about: 'Study planner for A1 and A2', icon: GraduationCap, view: 'plusone-progress-form', admin: 'plusone-progress-admin', words: '+1 class 11' },
+      { title: 'Improvement progress', about: 'Improvement students and their subjects', icon: Moon, view: 'improvement-form', admin: 'lab-improvement-responses' },
+      { title: 'Class 10 Term 1 marks', about: 'Marks form for INSPIRE Cheekkode', icon: GraduationCap, view: 'class10-term1-form', admin: 'class10-term1-admin', words: 'sslc' },
+      { title: 'Semester 5 Maths', about: 'BSc Mathematics tracker', icon: Calculator, view: 'sem5-progress-mathematics', words: 'fyugp university' },
+      { title: 'Semester 5 Physics', about: 'BSc Physics tracker', icon: Zap, view: 'sem5-progress-physics', words: 'fyugp university' },
+    ],
+  },
+  {
+    name: 'Office',
+    pages: [
+      { title: 'Timetable', about: 'Daily batch timetable and its poster', icon: CalendarDays, view: 'lab-timetable' },
+      { title: 'Fee logger', about: 'Record fees or scan a ledger', icon: Receipt, view: 'lab-fee-logger', words: 'payment' },
+      { title: 'Revaluation', about: 'Revaluation requests for B1, B2 and B3', icon: RefreshCw, view: 'revaluation-form', admin: 'lab-revaluation-responses' },
+      { title: 'Compensation', about: 'Compensation requests', icon: HandCoins, view: 'compensation-form', admin: 'lab-compensation-responses' },
+      { title: 'Presenter', about: 'Control slides on another screen', icon: Presentation, view: 'lab-aims-present', words: 'aims present' },
+      { title: 'Cloud backup', about: 'Copy this device’s settings to the cloud', icon: CloudUpload, view: 'lab-cloud-sessions', words: 'sessions restore' },
+    ],
+  },
+  {
+    name: 'Posters',
+    pages: [
+      { title: 'Study day', about: 'Daily chapter poster', icon: ImageIcon, view: 'study-day-poster' },
+      { title: 'AIMS revision', about: 'Revision day poster', icon: ImageIcon, view: 'study-day-poster-aims' },
+      { title: 'Biology', about: 'Biology study day poster', icon: ImageIcon, view: 'study-day-poster-biology' },
+      { title: 'Computer Science', about: 'CS study day poster', icon: ImageIcon, view: 'study-day-poster-cs' },
+      { title: 'Plus Two Physics', about: 'Study day poster', icon: ImageIcon, view: 'plus-two-phy-poster', words: '+2' },
+      { title: 'Plus Two Chemistry', about: 'Study day poster', icon: ImageIcon, view: 'plus-two-phy-poster', path: '/study-day-posters/plus2-chem', words: '+2' },
+      { title: 'Plus Two Biology', about: 'Study day poster', icon: ImageIcon, view: 'plus-two-phy-poster', path: '/study-day-posters/plus2-bio', words: '+2' },
+      { title: 'FYUG timetable', about: 'University exam timetable', icon: CalendarDays, view: 'fyug-timetable' },
+    ],
+  },
+];
+
+interface LabProps {
+  onNavigate: (view: ViewState, path?: string) => void;
+  pathFor: (view: ViewState) => string;
+}
+
+export default function Lab({ onNavigate, pathFor }: LabProps) {
+  const [search, setSearch] = useState('');
+  const groups = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    return GROUPS.map((group) => ({
+      ...group,
+      pages: group.pages.filter((p) => {
+        const text = `${p.title} ${p.about} ${p.words || ''} ${group.name} ${p.admin ? 'responses admin' : ''}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      }),
+    })).filter((group) => group.pages.length > 0);
+  }, [search]);
+
+  // Real links, so a page can also be opened in a new tab or copied.
+  const link = (view: ViewState, path = pathFor(view)) => ({
+    href: path,
+    onClick: (e: React.MouseEvent) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      onNavigate(view, path);
+      window.scrollTo(0, 0);
+    },
+  });
+
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="mx-auto max-w-6xl">
+      <label className="relative block">
+        <span className="sr-only">Find a page</span>
+        <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-500" />
+        <input
+          type="search" value={search} placeholder="Find a page"
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            const first = groups[0]?.pages[0];
+            if (e.key === 'Enter' && search.trim() && first) onNavigate(first.view, first.path);
+          }}
+          className="h-13 w-full rounded-xl border border-gray-300 bg-white pl-12 pr-4 text-base outline-none focus:border-purple-600 focus:ring-2 focus:ring-purple-200"
+        />
+      </label>
 
-      <p className="text-gray-600">
-        Welcome to AIMS Lab! Explore our suite of educational tools and experimental features.
-      </p>
+      {groups.length === 0 && <p className="py-12 text-center text-gray-600">No page matches “{search}”.</p>}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        
-        {/* Class 10 Term 1 Marks (INSPIRE Cheekkode) */}
-        <div 
-          onClick={() => onNavigate('class10-term1-form')}
-          className="bg-gradient-to-br from-indigo-50 to-purple-50 border-2 border-indigo-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-400 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-indigo-100 text-indigo-700 rounded-lg group-hover:bg-indigo-200 transition-colors">
-              <GraduationCap className="w-6 h-6" />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="px-2 py-0.5 bg-indigo-600 text-white text-[10px] font-black rounded-md uppercase tracking-wider">
-                CLASS 10
-              </span>
-              <span className="px-2 py-0.5 bg-purple-600 text-white text-[10px] font-black rounded-md uppercase tracking-wider">
-                TERM 1
-              </span>
-            </div>
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Class 10 Term 1 Marks (/form/class-10-term-1)</h3>
-          <p className="text-sm text-gray-700 flex-1">
-            INSPIRE Cheekkode • Kerala SCERT Class 10 First Term evaluation marks collection across all 10 subjects with auto-calculated total, percentage, and SSLC grade.
-          </p>
-          <div className="mt-4 pt-3 border-t border-indigo-100 flex items-center justify-between text-xs">
-            <span className="font-bold text-indigo-600 group-hover:underline">Open Marks Form &rarr;</span>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onNavigate('class10-term1-admin');
-              }}
-              className="text-slate-500 hover:text-indigo-700 font-semibold underline cursor-pointer"
-            >
-              Admin View (/admin/class-10-term-1)
-            </button>
-          </div>
-        </div>
-        
-        {/* Sem 5 Mathematics Study Progress */}
-        <div 
-          onClick={() => onNavigate('sem5-progress-mathematics')}
-          className="bg-gradient-to-br from-cyan-50 to-blue-50 border-2 border-cyan-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-cyan-400 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-cyan-100 text-cyan-700 rounded-lg group-hover:bg-cyan-200 transition-colors">
-              <Calculator className="w-6 h-6" />
-            </div>
-            <span className="px-2 py-0.5 bg-cyan-600 text-white text-[10px] font-black rounded-md uppercase tracking-wider">
-              SEM 5
-            </span>
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Sem 5 Maths Progress (/form/progress/mathematics/5)</h3>
-          <p className="text-sm text-gray-700 flex-1">
-            B.Sc. Mathematics Honours Semester 5 official curriculum tracker (Real Analysis II, Abstract Algebra, Complex Analysis, Electives & LaTeX), target date countdown, and concept mastery logs.
-          </p>
-        </div>
-
-        {/* Sem 5 Physics Study Progress */}
-        <div 
-          onClick={() => onNavigate('sem5-progress-physics')}
-          className="bg-gradient-to-br from-rose-50 to-indigo-50 border-2 border-rose-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-rose-400 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-rose-100 text-rose-700 rounded-lg group-hover:bg-rose-200 transition-colors">
-              <Zap className="w-6 h-6" />
-            </div>
-            <span className="px-2 py-0.5 bg-rose-600 text-white text-[10px] font-black rounded-md uppercase tracking-wider">
-              SEM 5
-            </span>
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Sem 5 Physics Progress (/form/progress/physics/5)</h3>
-          <p className="text-sm text-gray-700 flex-1">
-            B.Sc. Physics Honours Semester 5 official curriculum tracker (Quantum Mechanics I, Optics, Electrodynamics II, Materials Science & Python), target completion countdown, and mastery checklists.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('home')}
-          className="bg-gradient-to-br from-blue-50 to-indigo-50 border-2 border-blue-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-blue-400 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-blue-100 text-blue-600 rounded-lg group-hover:bg-blue-200 transition-colors">
-              <FileCheck className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-blue-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">OMR Sheet Grading</h3>
-          <p className="text-sm text-gray-700 flex-1">
-            Upload OMR answer sheets, auto-evaluate responses using AI, and generate ranked results with topic-wise analysis.
-          </p>
-        </div>
-
-        <div 
-          onClick={() => onNavigate('lab-descriptive')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-blue-400 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-blue-50 text-blue-600 rounded-lg group-hover:bg-blue-100 transition-colors">
-              <FileSignature className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-blue-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Descriptive Evaluation</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Upload handwritten descriptive exam sheets. Auto-crop, group by student automatically, and evaluate answers with AI feedback.
-          </p>
-        </div>
-
-        <div 
-          onClick={() => onNavigate('admin-online-exams')}
-          className="bg-gradient-to-br from-indigo-50 to-purple-50 border-2 border-indigo-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-400 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-indigo-100 text-indigo-600 rounded-lg group-hover:bg-indigo-200 transition-colors">
-              <MonitorPlay className="w-6 h-6" />
-            </div>
-            <span className="px-2 py-0.5 bg-indigo-600 text-white text-[10px] font-black rounded-md uppercase tracking-wider">
-              NEW
-            </span>
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Online Exams (/admin/exams)</h3>
-          <p className="text-sm text-gray-700 flex-1">
-            Conduct MCQ & Descriptive exams with direct camera photo uploads to Backblaze B2, inline image grading, and Excel/ZIP exports.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-aims-present')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-violet-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-violet-50 text-violet-600 rounded-lg group-hover:bg-violet-100 transition-colors">
-              <Presentation className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-violet-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Aims Presenter</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Present and control slides from any device. The control screen drives live view screens in real-time across devices.
-          </p>
-        </div>
-
-        <div 
-          onClick={() => onNavigate('teacher-log-form')}
-          className="bg-gradient-to-br from-blue-50 to-emerald-50 border-2 border-blue-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-blue-400 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-blue-100 text-blue-700 rounded-lg group-hover:bg-blue-200 transition-colors">
-              <ClipboardList className="w-6 h-6" />
-            </div>
-            <span className="px-2 py-0.5 bg-blue-600 text-white text-[10px] font-black rounded-md uppercase tracking-wider">
-              NEW
-            </span>
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Teacher's Log (/form/teacher)</h3>
-          <p className="text-sm text-gray-700 flex-1">
-            Official NCERT chapter & subsection checklist for teachers across batches (B1, B2, B3 for Plus Two, A1, A2 for Plus One), real-time cloud sync, and admin progress matrix (/admin/teacher).
-          </p>
-        </div>
-
-        <div 
-          onClick={() => onNavigate('study-progress-form')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-              <ClipboardList className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-indigo-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Student Study Progress</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Student chapter progress tracker (/form/studyprogress). Supports 1-time sign up, PWA add to home screen, 3-box chapter logs, and Excel exports.
-          </p>
-        </div>
-
-        <div 
-          onClick={() => onNavigate('lab-course-progress')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-green-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-green-50 text-green-600 rounded-lg group-hover:bg-green-100 transition-colors">
-              <BookOpen className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-green-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Course Progress</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Track chapter-wise progress of courses including TCR, Entrance discussion, and Revision. Assign teachers to each completed module.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-timetable')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-orange-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-orange-50 text-orange-600 rounded-lg group-hover:bg-orange-100 transition-colors">
-              <CalendarDays className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-orange-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">AIMS TIMETABLE (/admin/timetable)</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Day-wise schedule dashboard, Quick Local OCR scanner, clipboard table paste, and high-resolution poster generator.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-atr-list')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-cyan-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-cyan-50 text-cyan-600 rounded-lg group-hover:bg-cyan-100 transition-colors">
-              <ListOrdered className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-cyan-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">ATR List</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Process exam Excel files, match student names, and generate ATR rankings with hat-trick tracking.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-score-analysis')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-teal-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-teal-50 text-teal-600 rounded-lg group-hover:bg-teal-100 transition-colors">
-              <BarChart2 className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-teal-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Score Data Analysis</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Import CSV score sheets to view dashboards and generate physical printed records of student scores.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-qp-maker')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-pink-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-pink-50 text-pink-600 rounded-lg group-hover:bg-pink-100 transition-colors">
-              <FileText className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-pink-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">QP Maker</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Create and manage question papers. Add questions with options, set correct answers, and export as JSON.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-fee-logger')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-emerald-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg group-hover:bg-emerald-100 transition-colors">
-              <Receipt className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-emerald-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Fee Logger</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Log and track student fee payments. Manually enter data or scan handwritten ledgers using AI.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-cloud-sessions')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-sky-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-sky-50 text-sky-600 rounded-lg group-hover:bg-sky-100 transition-colors">
-              <CloudUpload className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-sky-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Cloud Data Sessions</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Backup and restore your local settings, keys, and configurations to Firebase. Seamlessly sync between devices.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-improvement-responses')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-              <Moon className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-indigo-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Improvement Study Progress</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Manage Plus One SCERT student registrations, subject choices, study progress checkpoints, copy name lists, and export data.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('lab-revaluation-responses')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-indigo-50 text-indigo-600 rounded-lg group-hover:bg-indigo-100 transition-colors">
-              <ClipboardList className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-indigo-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Revaluation Applications</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Collect and manage student revaluation requests for batches B1, B2, and B3 with subject-wise score inputs and Excel export.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('plusone-progress-admin')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-purple-50 text-purple-600 rounded-lg group-hover:bg-purple-100 transition-colors">
-              <GraduationCap className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-purple-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Plus One Study Progress (A1 & A2)</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Class 11 intensive study planner monitor for Batches A1 & A2. View live chapter completion, exact due dates, and exam countdowns.
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('note-checking')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-emerald-50 text-emerald-600 rounded-lg group-hover:bg-emerald-100 transition-colors">
-              <ClipboardList className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-emerald-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Note Checking</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Pick a batch, search a student and tick the NCERT chapters whose notes are completed (Plus One and Plus Two).
-          </p>
-        </div>
-
-        <div
-          onClick={() => onNavigate('study-day-poster')}
-          className="bg-white border border-gray-200 p-6 rounded-xl shadow-sm hover:shadow-md hover:border-indigo-300 transition-all cursor-pointer group flex flex-col"
-        >
-          <div className="flex items-start justify-between">
-            <div className="p-3 bg-blue-50 text-blue-600 rounded-lg group-hover:bg-blue-100 transition-colors">
-              <ImageIcon className="w-6 h-6" />
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-blue-500 transition-colors" />
-          </div>
-          <h3 className="text-lg font-bold text-gray-900 mt-4 mb-2">Study Day Poster</h3>
-          <p className="text-sm text-gray-600 flex-1">
-            Generate the daily chapter poster (date, chapter, topics, subject icons) from JSON and save it as a high-res PNG.
-          </p>
-        </div>
-
-      </div>
+      {groups.map((group) => (
+        <section key={group.name} className="mt-8" aria-label={group.name}>
+          <h2 className="mb-3 text-lg font-bold text-gray-900">{group.name}</h2>
+          <ul className="grid gap-px overflow-hidden rounded-xl border border-gray-200 bg-white sm:grid-cols-2 lg:grid-cols-3">
+            {group.pages.map((p) => (
+              <li key={p.title} className="flex items-stretch bg-white outline outline-1 outline-gray-200">
+                <a {...link(p.view, p.path)} className="flex min-h-18 min-w-0 flex-1 items-center gap-3 px-4 py-3 hover:bg-purple-50 focus-visible:bg-purple-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-purple-600">
+                  <p.icon className="h-6 w-6 shrink-0 text-purple-700" strokeWidth={1.8} />
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-gray-900">{p.title}</span>
+                    <span className="block text-sm leading-snug text-gray-600">{p.about}</span>
+                  </span>
+                </a>
+                {p.admin && (
+                  <a {...link(p.admin)} aria-label={`${p.title} responses`} className="flex shrink-0 items-center border-l border-gray-200 px-3 text-sm font-semibold text-purple-700 hover:bg-purple-50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-purple-600">
+                    Admin
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

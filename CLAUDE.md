@@ -30,6 +30,8 @@ App.tsx is the central state hub. All application state lives here and is passed
 ### View Routing
 The app uses a `ViewState` type to manage navigation between different views (home, lab, ranklist, detail, lab-course-progress, lab-timetable, lab-atr-list, lab-qp-maker, exam-*, study-progress-*, improvement-*, aims-present-*, etc.). URL paths are synced via `window.history.pushState`.
 
+Each view is loaded with `lazy()` in `App.tsx` so the home page stays small. Add every new page to `GROUPS` in `src/components/Lab.tsx`, or nobody can find it from the home page.
+
 ### Services Layer
 - `src/services/geminiService.ts` - All Gemini API interactions: OMR evaluation (`evaluateOMR`/`evaluateOMRBatch`), name correction (`correctNamesBatch`), text extraction, auto-crop
 - `src/services/db.ts` - IndexedDB wrapper for image persistence across two stores: `images` (OMR sheets) and `student-images`
@@ -84,5 +86,11 @@ Full Realtime Database exports go in `backups/` (gitignored, contains student da
 ## Mandatory Cross-Repo Sync, GitHub & Chrome Verification Rules
 
 - **Keep `aims-omr-rank` and `aims-desktop-apps` (`AUTO TEXT` & `AIMS-ATTANDENCE`) in sync:** Whenever `aims-omr-rank` (such as `/scorecards`, Firebase RTDB schemas, answer keys, or attendance syncing) is updated, update `aims-desktop-apps` (`AUTO TEXT` and `AIMS-ATTANDENCE`) to match — and vice versa whenever `AUTO TEXT` or `AIMS-ATTANDENCE` is updated.
+- **One update, both apps, same task:** A change is finished only when it works in both apps and both repos are pushed. Never leave the other side "for later". If a change truly cannot apply to the other app, say so to the user.
+  1. `git pull` both repos first. If either has unpushed or unknown changes, look at them before editing, and never commit someone else's unfinished work with yours.
+  2. Make the change in both. `ScoreEntryCore.jsx` and `score-entry.css` must be byte-identical (`AUTO TEXT/main/static/js/score-entry/` and `aims-omr-rank/src/components/scorecards/score-entry/`). `ScoreViewer` and `StudentCard` have the same code in both, apart from imports, exports and the server-only `watchServer`. `scorecardsFirebaseService.ts` must accept the same calls and return the same shapes as `AUTO TEXT/main/static/js/api.js`.
+  3. Run `python -m unittest tests.test_realtime_sync tests.test_backup` in `aims-desktop-apps`, and `npm run build` in `aims-omr-rank`.
+  4. Commit and push both, deploy the web app, then check that both repos are level with `origin/main`.
+- **Live data sync:** `AUTO TEXT/main/realtime.py` keeps the CSV files and `exam_answer_keys.db` the same as Firebase, in both directions, while the server runs. Both apps use these nodes: `students/{NAME::CLASS}/exam_results/{DD-MM-YYYY[_CUM|_IMP]_SUBJECTS}`, `exam_columns/{CLASS}` and `exam_answer_keys/{header::BATCH}`. Absent is `A` in the CSV and `-1` in Firebase. A maximum above 25 marks means cumulative. If a node, name or rule changes, change `realtime.py`, `scorecardsFirebaseService.ts` and the tests together. Save only the cells that changed, never a whole row or class.
 - **Auto-sync GitHub to latest:** Always `git pull` on both `aims-omr-rank` and `aims-desktop-apps` before starting work, and automatically `git add`, `git commit`, and `git push` directly to `main` after every update (plus `firebase deploy --only hosting` for `aims-omr-rank` when web changes are ready).
 - **Mandatory Google Chrome Screenshot Verification:** Every UI/web update MUST be verified in Google Chrome (live or headless Chrome via CDP) by confirming zero runtime/console errors and capturing and inspecting an actual screenshot of the rendered page before finishing or publishing.

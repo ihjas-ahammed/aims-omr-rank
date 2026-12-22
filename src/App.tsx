@@ -1,66 +1,68 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
 import { Upload, Camera, Settings, Plus, X, Beaker, LogOut } from 'lucide-react';
 import { correctNamesBatch, OMRResult } from './services/geminiService';
 import { saveImage, getImage, deleteImage } from './services/db';
 import { rotateImageFile } from './utils/imageProcessing';
 import { processOMRImages } from './utils/omrProcessor';
 
-import SettingsPanel from './components/SettingsPanel';
-import TopicMappingPanel from './components/lab/TopicMappingPanel';
-import RankList from './components/RankList';
-import StudentDetail from './components/StudentDetail';
-import PrintableRankList from './components/PrintableRankList';
-import ReviewModal from './components/ReviewModal';
 import Lab from './components/Lab';
-import AutoCropTool from './components/lab/AutoCropTool';
 import QueueItem, { ProcessedFile } from './components/QueueItem';
 import QueueToolbar from './components/QueueToolbar';
-import CourseProgress from './components/lab/course-progress/CourseProgress';
-import AdminTimetable from './components/lab/timetable/AdminTimetable';
-import ATRList from './components/lab/atr-list/ATRList';
-import QPMaker from './components/lab/qp-maker/QPMaker';
-import FeeLogger from './components/lab/fee-logger/FeeLogger';
-import CloudSessions from './components/lab/cloud-sessions/CloudSessions';
-import { ScoreAnalysisDashboard } from './components/lab/score-analysis';
-import DescriptiveDashboard from './components/lab/descriptive/DescriptiveDashboard';
 import Login from './components/common/Login';
-import ImprovementForm from './components/lab/improvement/ImprovementForm';
-import ImprovementAdmin from './components/lab/improvement/ImprovementAdmin';
-import StudyProgressForm from './components/lab/study-progress/StudyProgressForm';
-import StudyProgressAdmin from './components/lab/study-progress/StudyProgressAdmin';
-import CompensationForm from './components/lab/compensation/CompensationForm';
-import CompensationAdmin from './components/lab/compensation/CompensationAdmin';
-import RevaluationForm from './components/lab/revaluation/RevaluationForm';
-import RevaluationAdmin from './components/lab/revaluation/RevaluationAdmin';
-import TeacherLogForm from './components/lab/teacher-log/TeacherLogForm';
-import TeacherLogAdmin from './components/lab/teacher-log/TeacherLogAdmin';
-import { Sem5StudyProgressForm } from './components/lab/sem5-progress';
-import { Class10Term1Form, Class10Term1Admin } from './components/lab/class10-term1';
-import PlusOneStudyProgressForm from './components/lab/plusone/PlusOneStudyProgressForm';
-import PlusOneStudyProgressAdmin from './components/lab/plusone/PlusOneStudyProgressAdmin';
-import NoteCheckingGate from './components/lab/note-checking/NoteCheckingGate';
-import ScorecardsPage from './components/scorecards/ScorecardsPage';
-import ScoreEntryPage from './components/scorecards/score-entry/ScoreEntryPage';
-import AttendancePage from './components/attendance/AttendancePage';
-import StudyDayPoster from './components/lab/study-day-poster/StudyDayPoster';
-import BiologyDayPoster from './components/lab/study-day-poster/biology/BiologyDayPoster';
-import AimsRevisionPoster from './components/lab/study-day-poster/aims/AimsRevisionPoster';
-import CsDayPoster from './components/lab/study-day-poster/cs/CsDayPoster';
-import FyugTimetable from './components/lab/study-day-poster/fyug/FyugTimetable';
-import PlusTwoPhyPoster from './components/lab/study-day-poster/plus-two-phy/PlusTwoPhyPoster';
-import AimsPlusImprovementScore from './components/lab/improvement-score/AimsPlusImprovementScore';
-import AimsPlusImprovementScoreAdmin from './components/lab/improvement-score/AimsPlusImprovementScoreAdmin';
 
-import { 
-  ExamDashboard, 
-  ExamSetup, 
-  ExamTake, 
-  ExamResults, 
-  OnlineExamsAdmin, 
-  OnlineExamEvaluationAdmin, 
-  OnlineExamStudentPortal 
-} from './components/lab/online-exams';
-import { PresentDashboard, PresentControl, PresentView } from './components/lab/aims-present';
+// Each page is downloaded when it is first opened, so the home page stays small.
+const SettingsPanel = lazy(() => import('./components/SettingsPanel'));
+const TopicMappingPanel = lazy(() => import('./components/lab/TopicMappingPanel'));
+const RankList = lazy(() => import('./components/RankList'));
+const StudentDetail = lazy(() => import('./components/StudentDetail'));
+const PrintableRankList = lazy(() => import('./components/PrintableRankList'));
+const ReviewModal = lazy(() => import('./components/ReviewModal'));
+const AutoCropTool = lazy(() => import('./components/lab/AutoCropTool'));
+const CourseProgress = lazy(() => import('./components/lab/course-progress/CourseProgress'));
+const AdminTimetable = lazy(() => import('./components/lab/timetable/AdminTimetable'));
+const ATRList = lazy(() => import('./components/lab/atr-list/ATRList'));
+const QPMaker = lazy(() => import('./components/lab/qp-maker/QPMaker'));
+const FeeLogger = lazy(() => import('./components/lab/fee-logger/FeeLogger'));
+const CloudSessions = lazy(() => import('./components/lab/cloud-sessions/CloudSessions'));
+const ScoreAnalysisDashboard = lazy(() => import('./components/lab/score-analysis').then((m) => ({ default: m.ScoreAnalysisDashboard })));
+const DescriptiveDashboard = lazy(() => import('./components/lab/descriptive/DescriptiveDashboard'));
+const ImprovementForm = lazy(() => import('./components/lab/improvement/ImprovementForm'));
+const ImprovementAdmin = lazy(() => import('./components/lab/improvement/ImprovementAdmin'));
+const StudyProgressForm = lazy(() => import('./components/lab/study-progress/StudyProgressForm'));
+const StudyProgressAdmin = lazy(() => import('./components/lab/study-progress/StudyProgressAdmin'));
+const CompensationForm = lazy(() => import('./components/lab/compensation/CompensationForm'));
+const CompensationAdmin = lazy(() => import('./components/lab/compensation/CompensationAdmin'));
+const RevaluationForm = lazy(() => import('./components/lab/revaluation/RevaluationForm'));
+const RevaluationAdmin = lazy(() => import('./components/lab/revaluation/RevaluationAdmin'));
+const TeacherLogForm = lazy(() => import('./components/lab/teacher-log/TeacherLogForm'));
+const TeacherLogAdmin = lazy(() => import('./components/lab/teacher-log/TeacherLogAdmin'));
+const Sem5StudyProgressForm = lazy(() => import('./components/lab/sem5-progress').then((m) => ({ default: m.Sem5StudyProgressForm })));
+const Class10Term1Form = lazy(() => import('./components/lab/class10-term1').then((m) => ({ default: m.Class10Term1Form })));
+const Class10Term1Admin = lazy(() => import('./components/lab/class10-term1').then((m) => ({ default: m.Class10Term1Admin })));
+const PlusOneStudyProgressForm = lazy(() => import('./components/lab/plusone/PlusOneStudyProgressForm'));
+const PlusOneStudyProgressAdmin = lazy(() => import('./components/lab/plusone/PlusOneStudyProgressAdmin'));
+const NoteCheckingGate = lazy(() => import('./components/lab/note-checking/NoteCheckingGate'));
+const ScorecardsPage = lazy(() => import('./components/scorecards/ScorecardsPage'));
+const ScoreEntryPage = lazy(() => import('./components/scorecards/score-entry/ScoreEntryPage'));
+const AttendancePage = lazy(() => import('./components/attendance/AttendancePage'));
+const StudyDayPoster = lazy(() => import('./components/lab/study-day-poster/StudyDayPoster'));
+const BiologyDayPoster = lazy(() => import('./components/lab/study-day-poster/biology/BiologyDayPoster'));
+const AimsRevisionPoster = lazy(() => import('./components/lab/study-day-poster/aims/AimsRevisionPoster'));
+const CsDayPoster = lazy(() => import('./components/lab/study-day-poster/cs/CsDayPoster'));
+const FyugTimetable = lazy(() => import('./components/lab/study-day-poster/fyug/FyugTimetable'));
+const PlusTwoPhyPoster = lazy(() => import('./components/lab/study-day-poster/plus-two-phy/PlusTwoPhyPoster'));
+const AimsPlusImprovementScore = lazy(() => import('./components/lab/improvement-score/AimsPlusImprovementScore'));
+const AimsPlusImprovementScoreAdmin = lazy(() => import('./components/lab/improvement-score/AimsPlusImprovementScoreAdmin'));
+const ExamDashboard = lazy(() => import('./components/lab/online-exams').then((m) => ({ default: m.ExamDashboard })));
+const ExamSetup = lazy(() => import('./components/lab/online-exams').then((m) => ({ default: m.ExamSetup })));
+const ExamTake = lazy(() => import('./components/lab/online-exams').then((m) => ({ default: m.ExamTake })));
+const ExamResults = lazy(() => import('./components/lab/online-exams').then((m) => ({ default: m.ExamResults })));
+const OnlineExamsAdmin = lazy(() => import('./components/lab/online-exams').then((m) => ({ default: m.OnlineExamsAdmin })));
+const OnlineExamEvaluationAdmin = lazy(() => import('./components/lab/online-exams').then((m) => ({ default: m.OnlineExamEvaluationAdmin })));
+const OnlineExamStudentPortal = lazy(() => import('./components/lab/online-exams').then((m) => ({ default: m.OnlineExamStudentPortal })));
+const PresentDashboard = lazy(() => import('./components/lab/aims-present').then((m) => ({ default: m.PresentDashboard })));
+const PresentControl = lazy(() => import('./components/lab/aims-present').then((m) => ({ default: m.PresentControl })));
+const PresentView = lazy(() => import('./components/lab/aims-present').then((m) => ({ default: m.PresentView })));
 
 const DEFAULT_ATTENDANCE = `ADIL MARZOOQUE\nADISANKAR\nADITHYA RAJ\nADWAID\nAHAMED IRFAN K\nAHAMED JUNAID\nAHLAM HASAN K\nAMAL CHANDRA N\nANJANA K\nANSHIA P\nANSILA KADOORAN\nAPARNA C\nARSHA FATHIMA M\nARSHIN PC\nASWATHY E\nATHUL VB\nAVANI PS\nAYISHA DIYA\nAZAL MHD\nDIYA AK\nDIYA FATHIMA KP\nDIYA MEHRIN K\nDIYA V\nFAHMA VP\nFAIZ AHMED AN\nFARHA P\nFATHIMA DILFA P\nFATHIMA FIZA M\nFATHIMA HIBA PP\nFATHIMA HUDA N\nFATHIMA LIYA A\nFATHIMA MINHA PE\nFATHIMA MISBHA VA\nFATHIMA NASHA\nFATHIMA NASHA CP\nFATHIMA RIFNA A\nFATHIMA SHAHNA PK\nFIDA THASNIM\nGOURI NANDA C\nHAMNA FATHIMA\nHANIYA FATHIMA P\nHANIYYA V\nHASNA SHARI VP\nHIBA FATHIMA KP\nHISHAM MHD\nKRISHNA PRIYA PC\nKRISTHI MUNADHA T\nLASIN ABDULLAH\nLISNA K\nLIYA FATHIMA A\nMAJID A\nMAZIN MHD\nMHD ADNAN K\nMHD AHANN TK\nMHD ANFAS TK\nMHD ASHFAQUE\nMHD DANISH\nMHD DIYAN\nMHD FAIROOZ\nMHD FARHAN K\nMHD FATHIN ALI\nMHD LIYAN P\nMHD MAJID RAMZAN TP\nMHD MUFLIH A\nMHD NAJADH\nMHD RAZAL T\nMHD RISHAN P\nMHD SABITH P\nMHD SABITH TK\nMHD SADHIL V\nMHD SHAFEEQ KK\nMHD SHAHABAS K\nMHD SINAN A\nMILHA RAZACK A\nMINHA PK\nMISHAL AHAMED\nNAIRA ABDUL LATHEEF\nNAJIH AHAMED\nNAJIYA NASRIN C\nNAJVA\nNAJVA FATHIMA C\nNASHA FATHIMA P\nNIDHA FATHIMA K\nNIDHA SHIRIN N\nNITHIN RAJ\nRAJEEBA K\nRANA FATHIMA K\nREHAN ABDUL RAHEEM\nREVATHY K\nRIDHA K\nRIFA CP\nRIFA P\nRINSHA JALIDHA P\nRINSHA SHERIN T\nRIYA SUNEER\nSHABANA JASMIN\nSILNA FATHIMA\nSITHARA BASHEER P\nSIYA TP\nTHANHA FATHIMA`;
 
@@ -94,7 +96,7 @@ const DEFAULT_ANSWER_KEY = `{
 
 const DEFAULT_TOPIC_MAPPING = `Here is the classification of the questions by chapter and specific topic based on the NCERT Class 12 Physics syllabus:\n\n### **Chapter 4: Moving Charges and Magnetism**\n*   **Magnetic Force on a Charge:** Q1, Q2\n*   **Biot-Savart Law:** Q3\n*   **Magnetic Field due to a Straight Wire:** Q4\n*   **Magnetic Field due to a Circular Current Loop:** Q5\n*   **The Solenoid (Ampere’s Circuital Law):** Q6\n*   **Force between Two Parallel Currents:** Q7\n*   **Moving Coil Galvanometer (Conversion to Voltmeter):** Q8\n\n### **Chapter 5: Magnetism and Matter**\n*   **The Magnetic Dipole (Magnetic Moment):** Q9\n*   **The Bar Magnet (Axial and Equatorial Fields):** Q10\n*   **Magnetic Dipole in a Uniform Magnetic Field (Potential Energy):** Q11\n*   **Magnetic Properties of Materials (Curie’s Law & Transitions):** Q12, Q13\n\n### **Chapter 6: Electromagnetic Induction (EMI)**\n*   **Magnetic Flux:** Q14, Q15\n*   **Faraday’s and Lenz’s Law (Induced EMF & Charge):** Q16, Q17\n*   **Motional Electromotive Force:** Q18, Q19, Q20\n*   **Eddy Currents:** Q21\n*   **Mutual Induction:** Q22\n*   **AC Generator (Peak EMF):** Q23\n\n### **Chapter 7: Alternating Current**\n*   **AC Voltage Applied to a Series LR Circuit (Impedance & Inductance):** Q24\n*   **Transformers:** Q25`;
 
-type ViewState = 'home' | 'ranklist' | 'detail' | 'printableRanklist' | 'lab' | 'lab-crop' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-qp-maker' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-descriptive' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'note-checking' | 'scorecards' | 'score-entry' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'plus-two-phy-poster' | 'improvement-score' | 'improvement-score-admin';
+export type ViewState = 'home' | 'ranklist' | 'detail' | 'printableRanklist' | 'lab' | 'lab-crop' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-qp-maker' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-descriptive' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'note-checking' | 'scorecards' | 'score-entry' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'plus-two-phy-poster' | 'improvement-score' | 'improvement-score-admin';
 
 // Parse /aims-present/<mode>/<id> from a pathname. Returns null if it isn't a presenter route.
 function parsePresentRoute(pathname: string): { mode: 'control' | 'view' | 'dashboard'; id: string | null } | null {
@@ -600,7 +602,7 @@ function resolveInitialView(): ViewState {
   return 'lab';
 }
 
-export default function App() {
+function AppPages() {
   const [presentId, setPresentId] = useState<string | null>(() => parsePresentRoute(window.location.pathname)?.id ?? null);
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(() => {
     return localStorage.getItem('aims_admin_logged_in') === 'true';
@@ -1762,9 +1764,7 @@ export default function App() {
         )}
 
         {view === 'lab' && (
-          <Lab onNavigate={(v) => {
-            navigateToView(v);
-          }} />
+          <Lab onNavigate={navigateToView} pathFor={getPathForView} />
         )}
 
         {view === 'lab-aims-present' && (
@@ -2146,5 +2146,13 @@ export default function App() {
         />
       )}
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <Suspense fallback={<p role="status" className="p-10 text-center text-gray-600">Loading…</p>}>
+      <AppPages />
+    </Suspense>
   );
 }
