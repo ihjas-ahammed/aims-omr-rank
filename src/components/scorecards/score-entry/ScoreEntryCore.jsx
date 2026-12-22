@@ -29,7 +29,11 @@
         return s === '-1' || s.toUpperCase() === 'A' ? 'A' : s;
     };
     const sameScore = (a, b) => a === b || (a !== '' && b !== '' && a !== 'A' && b !== 'A' && Number(a) === Number(b));
-    const lettersOf = (name) => String(name || '').toUpperCase().replace(/[^A-Z]/g, '');
+    // MHD ADHIL K P can be found from M (MHDADHILKP) and from A (ADHILKP). Initials after the name do not count.
+    const startsOf = (name) => {
+        const words = String(name || '').toUpperCase().split(/[^A-Z]+/).filter(Boolean);
+        return words.map((w, i) => (i === 0 || w.length > 2 ? words.slice(i).join('') : '')).filter(Boolean);
+    };
 
     function parseExam(header) {
         const raw = String(header || '').trim();
@@ -317,8 +321,8 @@
 
     // ---------- letter by letter search ----------
     // Adds every letter the remaining names share, so one tap can jump from F to FATHIMA.
-    function extendPrefix(names, prefix) {
-        const left = names.filter((n) => n.startsWith(prefix));
+    function extendPrefix(starts, prefix) {
+        const left = starts.filter((n) => n.startsWith(prefix));
         if (left.length < 2) return prefix;
         let p = prefix;
         while (left.every((n) => n.length > p.length && n[p.length] === left[0][p.length])) p += left[0][p.length];
@@ -327,10 +331,11 @@
 
     function LetterPicker({ students, path, onPath }) {
         const prefix = path.length ? path[path.length - 1] : '';
-        const names = students.map((s) => s.letters);
+        const starts = students.flatMap((s) => s.starts);
         const next = {};
-        names.forEach((n) => {
-            if (n.startsWith(prefix) && n.length > prefix.length) next[n[prefix.length]] = (next[n[prefix.length]] || 0) + 1;
+        students.forEach((s) => {
+            const letters = s.starts.filter((n) => n.startsWith(prefix) && n.length > prefix.length).map((n) => n[prefix.length]);
+            new Set(letters).forEach((ch) => { next[ch] = (next[ch] || 0) + 1; });
         });
         return (
             <div className="se-letters">
@@ -343,7 +348,7 @@
                 )}
                 <div className="se-keys">
                     {Object.keys(next).sort().map((ch) => (
-                        <button key={ch} type="button" onClick={() => onPath([...path, extendPrefix(names, prefix + ch)])} aria-label={`${ch}, ${next[ch]} students`}>
+                        <button key={ch} type="button" onClick={() => onPath([...path, extendPrefix(starts, prefix + ch)])} aria-label={`${ch}, ${next[ch]} students`}>
                             {ch}<small>{next[ch]}</small>
                         </button>
                     ))}
@@ -514,7 +519,7 @@
                 const id = [file, header, name, phone].join('|');
                 const imp = exam.improvement && meta[name] ? meta[name][header] : null;
                 return {
-                    id, name, phone, no: String(r[0] || i + 1).trim(), letters: lettersOf(name),
+                    id, name, phone, no: String(r[0] || i + 1).trim(), starts: startsOf(name),
                     score: waiting.has(id) ? waiting.get(id) : cleanScore(r[col]),
                     max: imp && imp.max_score > 0 ? imp.max_score : exam.max,
                     registered: imp ? Boolean(imp.is_registered && imp.max_score > 0) : undefined,
@@ -528,7 +533,12 @@
         const prefix = path.length ? path[path.length - 1] : '';
 
         const results = useMemo(() => {
-            if (letters) return pool.filter((s) => s.letters.startsWith(prefix));
+            if (letters) {
+                // First names first, then names where a later part matches.
+                const first = (s) => s.starts[0].startsWith(prefix);
+                const found = pool.filter((s) => s.starts.some((n) => n.startsWith(prefix)));
+                return prefix ? [...found.filter(first), ...found.filter((s) => !first(s))] : pool;
+            }
             const q = query.trim().toUpperCase();
             if (!q) return pool;
             if (/^\d+$/.test(q)) return students.filter((s) => s.no.startsWith(q));

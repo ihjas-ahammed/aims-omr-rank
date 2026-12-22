@@ -2096,6 +2096,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
 
     const refreshSentStatus = async (dateToFetch) => {
         const d = dateToFetch !== undefined ? dateToFetch : activeExamDate;
+        if (!d) return; // the exam is not known yet
         try {
             setLoadingSentStatus(true);
             const res = await window.api.getSentStatus(d);
