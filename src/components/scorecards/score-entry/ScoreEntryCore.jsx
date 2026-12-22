@@ -12,7 +12,7 @@
  *   subscribe(callback)                 -> unsubscribe function (data may have changed)
  */
 (function () {
-    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+    const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React;
 
     const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue' };
     const readLs = (key, fallback) => {
@@ -129,11 +129,24 @@
     const TICK_ALL = 'M2 12.5l4.5 4.5L16 7M12 16.5l.5.5L22 7';
     const SEARCH = 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2L20.5 20.5';
     const CLOSE = 'M6 6l12 12M18 6L6 18';
+    const DOWN = 'M6 9l6 6 6-6';
     const BACK = 'M15 5l-7 7 7 7';
 
     // ---------- one question ----------
-    function QuestionRow({ q, label, where, value, onChange }) {
+    function QuestionRow({ q, label, where, value, onChange, onDone }) {
         const [open, setOpen] = useState(false);
+        // onDone: a score was set by the tick, or by letting go of the slider. Arrow keys move the
+        // slider step by step, so they never count as done.
+        const sliderRef = useRef(null);
+        const doneRef = useRef(null);
+        const byPointer = useRef(false);
+        doneRef.current = onDone;
+        useEffect(() => {
+            const slider = sliderRef.current;
+            const released = () => { if (byPointer.current && doneRef.current) doneRef.current(); };
+            slider.addEventListener('change', released);
+            return () => slider.removeEventListener('change', released);
+        }, []);
         const max = questionMax(q);
         const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
         const scheme = q.valuation_scheme;
@@ -147,8 +160,11 @@
                     <div className="se-q-slide">
                         <span className="se-q-mark"><b>{fmt(value)}</b>/{fmt(max)}</span>
                         <input
+                            ref={sliderRef}
                             type="range" min="0" max={max} step="0.5" value={value}
                             style={{ '--fill': `${(value / max) * 100}%` }}
+                            onPointerDown={() => { byPointer.current = true; }}
+                            onKeyDown={() => { byPointer.current = false; }}
                             aria-label={`Marks for ${where}question ${label}`}
                             onChange={(e) => onChange(Number(e.target.value))}
                         />
@@ -156,7 +172,7 @@
                     <button
                         type="button" className="se-tick" aria-pressed={state === 'full'}
                         aria-label={`Full marks for ${where}question ${label}`}
-                        onClick={() => onChange(state === 'full' ? 0 : max)}
+                        onClick={() => { onChange(state === 'full' ? 0 : max); if (state !== 'full' && onDone) onDone(); }}
                     >
                         <Icon d={TICK} size={20} />
                     </button>
@@ -215,6 +231,18 @@
         const [manual, setManual] = useState(usable && record.manual !== null ? record.manual : null);
         const [dirty, setDirty] = useState(Boolean(usable && record.saved === null));
         const [confirmZero, setConfirmZero] = useState(false);
+        // Sections start closed and one is open at a time.
+        const [openSec, setOpenSec] = useState(null);
+        const openRef = useRef(null);
+        const nextTimer = useRef(0);
+        useEffect(() => () => clearTimeout(nextTimer.current), []);
+        useLayoutEffect(() => {
+            const el = openRef.current;
+            const box = el && el.closest('.se-scroll');
+            if (!box) return;
+            const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
+            if (top < 0 || top > box.clientHeight / 3) box.scrollTop += top;
+        }, [openSec]);
 
         const questions = sets.length ? sets[setIdx].questions : [];
         const setKey = `${setIdx}:${questions.length}`;
@@ -226,7 +254,8 @@
 
         const commit = (next) => {
             const rec = { set: setIdx, marks, manual, saved: null, ...next };
-            if (next.set !== undefined) setSetIdx(next.set);
+            clearTimeout(nextTimer.current);
+            if (next.set !== undefined) { setSetIdx(next.set); setOpenSec(null); }
             if (next.marks !== undefined) setMarks(next.marks);
             if (next.manual !== undefined) setManual(next.manual);
             setDirty(true);
@@ -245,6 +274,7 @@
             beforeRef.current[id] = full ? null : old;
             const next = Object.fromEntries(items.map((it) => [it.index, full ? old[it.index] || 0 : questionMax(it.q)]));
             commit({ marks: { ...marks, [setKey]: { ...current, ...next } } });
+            return !full;
         };
         const tickAll = () => commit({ marks: { ...marks, [setKey]: Object.fromEntries(questions.map((q, i) => [i, questionMax(q)])) } });
 
@@ -257,6 +287,12 @@
         };
 
         const sections = splitSections(questions);
+        const showSection = (si) => { clearTimeout(nextTimer.current); setOpenSec(si); };
+        // Wait a moment so the tick is seen, and so a second tap can still undo it.
+        const finishSection = (si) => {
+            clearTimeout(nextTimer.current);
+            nextTimer.current = setTimeout(() => setOpenSec(si + 1 < sections.length ? si + 1 : null), 300);
+        };
         return (
             <section className="se-card" aria-label={student.name}>
                 <header className="se-card-head">
@@ -294,31 +330,39 @@
                 {byTotal ? (keyState !== 'loading' && (
                     <TotalPad max={student.max} value={manual || ''} onChange={(v) => commit({ manual: v })} />
                 )) : (
-                    sections.map((sec, si) => (
-                        <div key={`${setKey}-${si}`} className="se-section">
+                    sections.map((sec, si) => {
+                        const isOpen = sections.length === 1 || openSec === si;
+                        return (
+                        <div key={`${setKey}-${si}`} className="se-section" ref={openSec === si ? openRef : null}>
                             {sections.length > 1 && (
                                 <h3>
+                                    <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={() => showSection(isOpen ? null : si)}>
+                                    <Icon d={DOWN} size={18} />
                                     {sec.letter && <i>{sec.letter}</i>}
                                     <span>{sec.subject || `Section ${sec.letter || si + 1}`}</span>
                                     <b>{fmt(sec.items.reduce((sum, it) => sum + (current[it.index] || 0), 0))}/{fmt(sec.items.reduce((sum, it) => sum + questionMax(it.q), 0))}</b>
+                                    </button>
                                     <button
-                                        type="button" className="se-tick-all" aria-pressed={isFull(sec.items)} onClick={() => toggleSection(sec.items)}
+                                        type="button" className="se-tick-all" aria-pressed={isFull(sec.items)}
+                                        onClick={() => { if (toggleSection(sec.items) && isOpen) finishSection(si); }}
                                         aria-label={`Full marks for all of ${sec.subject || `section ${sec.letter || si + 1}`}`}
                                     >
                                         <Icon d={TICK_ALL} size={18} />
                                     </button>
                                 </h3>
                             )}
-                            <ol>
-                                {sec.items.map((it) => (
+                            {isOpen && <ol>
+                                {sec.items.map((it, n) => (
                                     <QuestionRow
                                         key={it.index} q={it.q} label={it.label} where={sections.length > 1 && sec.subject ? `${sec.subject} ` : ''}
                                         value={current[it.index] || 0} onChange={(v) => setMark(it.index, v)}
+                                        onDone={sections.length > 1 && n === sec.items.length - 1 ? () => finishSection(si) : null}
                                     />
                                 ))}
-                            </ol>
+                            </ol>}
                         </div>
-                    ))
+                        );
+                    })
                 )}
 
                 <footer className="se-savebar">
