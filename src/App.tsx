@@ -40,6 +40,7 @@ import PlusOneStudyProgressForm from './components/lab/plusone/PlusOneStudyProgr
 import PlusOneStudyProgressAdmin from './components/lab/plusone/PlusOneStudyProgressAdmin';
 import NoteCheckingGate from './components/lab/note-checking/NoteCheckingGate';
 import ScorecardsPage from './components/scorecards/ScorecardsPage';
+import ScoreEntryPage from './components/scorecards/score-entry/ScoreEntryPage';
 import AttendancePage from './components/attendance/AttendancePage';
 import StudyDayPoster from './components/lab/study-day-poster/StudyDayPoster';
 import BiologyDayPoster from './components/lab/study-day-poster/biology/BiologyDayPoster';
@@ -93,7 +94,7 @@ const DEFAULT_ANSWER_KEY = `{
 
 const DEFAULT_TOPIC_MAPPING = `Here is the classification of the questions by chapter and specific topic based on the NCERT Class 12 Physics syllabus:\n\n### **Chapter 4: Moving Charges and Magnetism**\n*   **Magnetic Force on a Charge:** Q1, Q2\n*   **Biot-Savart Law:** Q3\n*   **Magnetic Field due to a Straight Wire:** Q4\n*   **Magnetic Field due to a Circular Current Loop:** Q5\n*   **The Solenoid (Ampere’s Circuital Law):** Q6\n*   **Force between Two Parallel Currents:** Q7\n*   **Moving Coil Galvanometer (Conversion to Voltmeter):** Q8\n\n### **Chapter 5: Magnetism and Matter**\n*   **The Magnetic Dipole (Magnetic Moment):** Q9\n*   **The Bar Magnet (Axial and Equatorial Fields):** Q10\n*   **Magnetic Dipole in a Uniform Magnetic Field (Potential Energy):** Q11\n*   **Magnetic Properties of Materials (Curie’s Law & Transitions):** Q12, Q13\n\n### **Chapter 6: Electromagnetic Induction (EMI)**\n*   **Magnetic Flux:** Q14, Q15\n*   **Faraday’s and Lenz’s Law (Induced EMF & Charge):** Q16, Q17\n*   **Motional Electromotive Force:** Q18, Q19, Q20\n*   **Eddy Currents:** Q21\n*   **Mutual Induction:** Q22\n*   **AC Generator (Peak EMF):** Q23\n\n### **Chapter 7: Alternating Current**\n*   **AC Voltage Applied to a Series LR Circuit (Impedance & Inductance):** Q24\n*   **Transformers:** Q25`;
 
-type ViewState = 'home' | 'ranklist' | 'detail' | 'printableRanklist' | 'lab' | 'lab-crop' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-qp-maker' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-descriptive' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'note-checking' | 'scorecards' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'plus-two-phy-poster' | 'improvement-score' | 'improvement-score-admin';
+type ViewState = 'home' | 'ranklist' | 'detail' | 'printableRanklist' | 'lab' | 'lab-crop' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-qp-maker' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-descriptive' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'note-checking' | 'scorecards' | 'score-entry' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'plus-two-phy-poster' | 'improvement-score' | 'improvement-score-admin';
 
 // Parse /aims-present/<mode>/<id> from a pathname. Returns null if it isn't a presenter route.
 function parsePresentRoute(pathname: string): { mode: 'control' | 'view' | 'dashboard'; id: string | null } | null {
@@ -228,6 +229,8 @@ export function getPathForView(view: ViewState): string {
       return '/note-checking';
     case 'scorecards':
       return '/scorecards';
+    case 'score-entry':
+      return '/score-entry';
     case 'atd':
       return '/atd';
     case 'study-day-poster':
@@ -358,6 +361,10 @@ function resolveInitialView(): ViewState {
 
   if (path === '/scorecards' || path === '/scorecards/') {
     return 'scorecards';
+  }
+
+  if (path === '/score-entry' || path === '/score-entry/') {
+    return 'score-entry';
   }
 
   if (path === '/atd' || path === '/atd/') {
@@ -1391,6 +1398,7 @@ export default function App() {
     view === 'plusone-progress-admin' ||
     view === 'note-checking' ||
     view === 'scorecards' ||
+    view === 'score-entry' ||
     view === 'atd' ||
     view === 'study-day-poster' ||
     view === 'study-day-poster-biology' ||
@@ -1407,6 +1415,14 @@ export default function App() {
 
   if (view === 'scorecards') {
     return <ScorecardsPage />;
+  }
+
+  if (view === 'score-entry') {
+    return (
+      <NoteCheckingGate title="Score Entry" onBack={() => navigateToView('scorecards')}>
+        <ScoreEntryPage onExit={() => navigateToView('scorecards')} />
+      </NoteCheckingGate>
+    );
   }
 
   if (view === 'atd') {

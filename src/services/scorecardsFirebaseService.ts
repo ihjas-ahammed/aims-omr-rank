@@ -121,7 +121,7 @@ function parseHeaderParts(header: string) {
   const month = parseInt(m[2], 10);
   const subject = m[3].trim();
   const maxScore = parseFloat(m[4]);
-  const isCum = isPrefixedCum || (!isImp && maxScore >= 25);
+  const isCum = isPrefixedCum || (!isImp && maxScore > 25);
   return { day, month, subject, maxScore, isCum, isImp };
 }
 
@@ -143,7 +143,7 @@ function docIdToHeader(docId: string, scoreInfo: any): string {
   const mm = dateParts[1] ? String(parseInt(dateParts[1], 10)).padStart(2, '0') : '01';
   const isImp = Boolean(scoreInfo?.is_improvement) || unesc.includes('_IMP_') || scoreInfo?.exam_type === 'IMPROVEMENT DAILY EXAMS';
   const maxSc = Number(scoreInfo?.max_score ?? 15);
-  const isCum = !isImp && (unesc.includes('_CUM_') || scoreInfo?.exam_type === 'CUMULATIVE EXAMS' || maxSc >= 25);
+  const isCum = !isImp && (unesc.includes('_CUM_') || scoreInfo?.exam_type === 'CUMULATIVE EXAMS' || maxSc > 25);
   const subj = String(scoreInfo?.subject_string || scoreInfo?.subject || parts[parts.length - 1] || 'EXAM').trim();
   const maxStr = Number.isInteger(maxSc) ? String(maxSc) : String(maxSc);
   const prefix = isImp ? '#' : (isCum ? '*' : '');

@@ -118,7 +118,8 @@ RULES:
    - If ONLY ONE paper/set is attached, put its questions in top-level "questions": [ ... ].
    - If MULTIPLE PDFs or MULTIPLE SETS (e.g. Set A, Set B, Set C) are attached, put each set under top-level "sets": { "Set A": { "questions": [ ... ] }, "Set B": { "questions": [ ... ] } } (preserve each set's own question order, options, and answers).
 3. Extract EVERY question in full so the PDF does not need to be stored separately:
-   - "q_no": Question number/label (e.g. "1", "2a").
+   - "section": Section letter printed on the paper (e.g. "A"), or "" if it has no sections.
+   - "q_no": Question number/label exactly as printed (e.g. "1", "2a"). If numbering restarts in each subject section, restart it too; never continue it across sections. Keep each section's questions together, in printed order.
    - "subject": Full subject name for this question.
    - "question": Full question text (use standard MathJax LaTeX $...$ for inline math/science/chemical formulas and $$...$$ for display equations; properly escape backslashes in JSON like \\frac).
    - "type": "mcq" | "short_answer" | "long_answer" | "numerical" | "true_false" | "fill_blank".
@@ -139,6 +140,7 @@ OUTPUT SCHEMA (strict JSON only):
     "Set A": {
       "questions": [
         {
+          "section": "A",
           "q_no": "1",
           "subject": "Physics",
           "question": "State Ohm's law.",

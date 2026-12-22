@@ -4,6 +4,9 @@ import NoteChecking from './NoteChecking';
 
 interface NoteCheckingGateProps {
   onBack?: () => void;
+  title?: string;
+  /** Page to show once unlocked. Defaults to Note Checking. */
+  children?: React.ReactNode;
 }
 
 const PASSWORD = 'Aims2019';
@@ -28,7 +31,7 @@ const remember = () => {
 
 // Password screen in front of Note Checking. Unlocks with the admin password, an existing admin
 // session, or a link carrying ?pass=<password> (the parameter is removed from the address bar).
-export default function NoteCheckingGate({ onBack }: NoteCheckingGateProps) {
+export default function NoteCheckingGate({ onBack, title = 'Note Checking', children }: NoteCheckingGateProps) {
   const [unlocked, setUnlocked] = useState(() => readFlag(UNLOCK_KEY) || readFlag(ADMIN_KEY));
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
@@ -59,7 +62,7 @@ export default function NoteCheckingGate({ onBack }: NoteCheckingGateProps) {
     }
   };
 
-  if (unlocked) return <NoteChecking onBack={onBack} />;
+  if (unlocked) return <>{children ?? <NoteChecking onBack={onBack} />}</>;
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4">
@@ -74,7 +77,7 @@ export default function NoteCheckingGate({ onBack }: NoteCheckingGateProps) {
             <Lock className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-gray-900 leading-tight">Note Checking</h1>
+            <h1 className="text-lg font-bold text-gray-900 leading-tight">{title}</h1>
             <p className="text-xs text-gray-500">Admin password required</p>
           </div>
         </div>

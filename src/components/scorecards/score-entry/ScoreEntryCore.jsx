@@ -1,0 +1,757 @@
+/*
+ * Mobile score entry screen (class -> exam -> student -> tick marks -> save & next).
+ *
+ * SHARED FILE: kept byte-identical in
+ *   aims-desktop-apps/AUTO TEXT/main/static/js/score-entry/ScoreEntryCore.jsx
+ *   aims-omr-rank/src/components/scorecards/score-entry/ScoreEntryCore.jsx
+ * It uses the global React and only talks to storage through the `api` prop:
+ *   getFiles()                          -> ['B2.csv', ...]
+ *   getClassData(file)                  -> { headers, rows, improvement_metadata? }
+ *   getAnswerKey(header, baseClass)     -> answer key object or null
+ *   writeCell(file, row, col, value)    -> { success } or { error }
+ *   subscribe(callback)                 -> unsubscribe function (data may have changed)
+ */
+(function () {
+    const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue' };
+    const readLs = (key, fallback) => {
+        try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
+    };
+    const writeLs = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage full or blocked */ } };
+
+    // ---------- helpers ----------
+    const fmt = (n) => String(Math.round(n * 100) / 100);
+    const classLabel = (file) => String(file || '').replace(/\.csv$/i, '').replace(/_/g, ' ');
+    const baseClass = (file) => String(file || '').replace(/\.csv$/i, '').split('_')[0];
+    const cleanScore = (v) => {
+        const s = String(v === null || v === undefined ? '' : v).trim();
+        return s === '-1' || s.toUpperCase() === 'A' ? 'A' : s;
+    };
+    const sameScore = (a, b) => a === b || (a !== '' && b !== '' && a !== 'A' && b !== 'A' && Number(a) === Number(b));
+    const lettersOf = (name) => String(name || '').toUpperCase().replace(/[^A-Z]/g, '');
+
+    function parseExam(header) {
+        const raw = String(header || '').trim();
+        const m = raw.replace(/^[*#^]\s*/, '').match(/^(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\s+(.+?)\s+(\d+(?:\.\d+)?)$/);
+        if (!m) return null;
+        const day = Number(m[1]);
+        const month = Number(m[2]);
+        const improvement = /^[#^]/.test(raw);
+        return {
+            header, day, month, subject: m[3], max: Number(m[4]),
+            kind: improvement ? 'Improvement' : (raw.startsWith('*') || Number(m[4]) > 25 ? 'Cumulative' : 'Daily'),
+            improvement,
+            // Headers carry no year. The school year starts in April, so January sorts after December.
+            order: ((month + 8) % 12) * 31 + day,
+        };
+    }
+    const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const examLabel = (e) => `${e.day} ${MONTHS[e.month] || e.month} · ${e.subject}`;
+
+    function questionMax(q) {
+        const m = q && (q.marks ?? q.max_marks ?? q.score);
+        return m !== undefined && m !== null && String(m).trim() !== '' && Number(m) > 0 ? Number(m) : 1;
+    }
+
+    function parseSets(answerKey) {
+        if (!answerKey || typeof answerKey !== 'object') return [];
+        if (answerKey.sets && typeof answerKey.sets === 'object') {
+            const sets = Object.entries(answerKey.sets)
+                .filter(([, v]) => v && Array.isArray(v.questions) && v.questions.length > 0)
+                .map(([label, v]) => ({ label, questions: v.questions }));
+            if (sets.length > 0) return sets;
+        }
+        return Array.isArray(answerKey.questions) && answerKey.questions.length > 0
+            ? [{ label: 'Set A', questions: answerKey.questions }] : [];
+    }
+
+    // A new subject or section letter starts a section. Each section has its own question numbers.
+    function splitSections(questions) {
+        const sections = [];
+        questions.forEach((q, index) => {
+            const letter = String(q.section || '').replace(/^section\s*/i, '').trim();
+            const subject = String(q.subject || '').trim();
+            let last = sections[sections.length - 1];
+            if (!last || last.letter !== letter || last.subject !== subject) {
+                last = { letter, subject, items: [] };
+                sections.push(last);
+            }
+            last.items.push({ q, index, label: String(q.q_no || last.items.length + 1) });
+        });
+        return sections;
+    }
+
+    // ---------- math text ----------
+    // React never owns the children of this span, so MathJax can rewrite them safely.
+    let mathBatch = new Map(); // element -> its source text
+    let mathChain = Promise.resolve();
+    function queueMath(el, source) {
+        mathBatch.set(el, source);
+        if (mathBatch.size > 1) return;
+        const flush = (triesLeft) => {
+            if (!window.MathJax || !window.MathJax.typesetPromise) {
+                if (triesLeft > 0) setTimeout(() => flush(triesLeft - 1), 250);
+                else mathBatch = new Map();
+                return;
+            }
+            const batch = [...mathBatch];
+            mathBatch = new Map();
+            mathChain = mathChain.then(() => {
+                const live = batch.filter(([e]) => e.isConnected);
+                // Start from the source text, or anything already typeset would appear twice.
+                live.forEach(([e, text]) => { e.textContent = text; });
+                return live.length ? window.MathJax.typesetPromise(live.map(([e]) => e)) : null;
+            }).catch(() => {});
+        };
+        setTimeout(() => flush(60), 0);
+    }
+    function MathText({ text, className }) {
+        const ref = useRef(null);
+        const value = Array.isArray(text) ? text.join(', ') : String(text ?? '');
+        useEffect(() => {
+            const el = ref.current;
+            if (window.MathJax && window.MathJax.typesetClear) window.MathJax.typesetClear([el]);
+            el.textContent = value;
+            if (/\$|\\\(|\\\[/.test(value)) queueMath(el, value);
+        }, [value]);
+        return <span ref={ref} className={className} />;
+    }
+
+    const Icon = ({ d, size = 20 }) => (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
+    );
+    const TICK = 'M5 12.5l4.5 4.5L19 7';
+    const SEARCH = 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2L20.5 20.5';
+    const CLOSE = 'M6 6l12 12M18 6L6 18';
+    const BACK = 'M15 5l-7 7 7 7';
+
+    // ---------- one question ----------
+    function QuestionRow({ q, label, where, value, onChange }) {
+        const [open, setOpen] = useState(false);
+        const max = questionMax(q);
+        const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
+        const scheme = q.valuation_scheme;
+        return (
+            <li className={`se-q is-${state}`}>
+                <div className="se-q-main">
+                    <button type="button" className="se-q-text" onClick={() => setOpen(!open)} aria-expanded={open}>
+                        <span className="se-q-no">{label}</span>
+                        <MathText className="se-q-answer" text={q.answer || q.question || 'No answer in key'} />
+                    </button>
+                    <div className="se-q-slide">
+                        <span className="se-q-mark"><b>{fmt(value)}</b>/{fmt(max)}</span>
+                        <input
+                            type="range" min="0" max={max} step="0.5" value={value}
+                            style={{ '--fill': `${(value / max) * 100}%` }}
+                            aria-label={`Marks for ${where}question ${label}`}
+                            onChange={(e) => onChange(Number(e.target.value))}
+                        />
+                    </div>
+                    <button
+                        type="button" className="se-tick" aria-pressed={state === 'full'}
+                        aria-label={`Full marks for ${where}question ${label}`}
+                        onClick={() => onChange(state === 'full' ? 0 : max)}
+                    >
+                        <Icon d={TICK} size={24} />
+                    </button>
+                </div>
+                {open && (
+                    <div className="se-q-more">
+                        {q.question && <p><MathText text={q.question} /></p>}
+                        {q.answer && <p className="se-full-answer"><MathText text={q.answer} /></p>}
+                        {Array.isArray(q.options) && q.options.length > 0 && (
+                            <ul>{q.options.map((o, i) => <li key={i}><MathText text={o} /></li>)}</ul>
+                        )}
+                        {Array.isArray(scheme) && scheme.length > 0 && (
+                            <ul className="se-scheme">
+                                {scheme.map((s, i) => (
+                                    <li key={i}><MathText text={typeof s === 'string' ? s : (s.step || s.point || 'Step')} />{s.marks !== undefined && <b>{s.marks}</b>}</li>
+                                ))}
+                            </ul>
+                        )}
+                        {typeof scheme === 'string' && scheme.trim() && <p><MathText text={scheme} /></p>}
+                    </div>
+                )}
+            </li>
+        );
+    }
+
+    // ---------- type the total directly ----------
+    function TotalPad({ max, value, onChange }) {
+        const num = value === '' ? 0 : Number(value) || 0;
+        const limit = max > 0 ? max : 100;
+        const step = (d) => onChange(fmt(Math.min(limit, Math.max(0, num + d))));
+        return (
+            <div className="se-total-pad">
+                <div className="se-stepper">
+                    <button type="button" onClick={() => step(-0.5)} aria-label="Half a mark less">−</button>
+                    <input
+                        inputMode="decimal" value={value} placeholder="0" aria-label="Total score"
+                        onChange={(e) => onChange(e.target.value.replace(',', '.').replace(/[^\d.]/g, ''))}
+                    />
+                    <button type="button" onClick={() => step(0.5)} aria-label="Half a mark more">+</button>
+                </div>
+                <input
+                    type="range" min="0" max={limit} step="0.5" value={Math.min(limit, num)} aria-label="Total score slider"
+                    style={{ '--fill': `${Math.min(100, (num / limit) * 100)}%` }}
+                    onChange={(e) => onChange(e.target.value)}
+                />
+            </div>
+        );
+    }
+
+    // ---------- student card ----------
+    function StudentCard({ student, exam, sets, keyState, record, defaultSet, onRecord, onSave, onSkip, onClose, onTouch }) {
+        // A stored breakdown is only trusted if it was never saved, or still matches the saved score.
+        const usable = record && (record.saved === null || sameScore(record.saved, student.score));
+        const [setIdx, setSetIdx] = useState(Math.min(usable ? record.set : defaultSet, Math.max(0, sets.length - 1)));
+        const [marks, setMarks] = useState(usable ? record.marks : {});
+        const [manual, setManual] = useState(usable && record.manual !== null ? record.manual : null);
+        const [dirty, setDirty] = useState(Boolean(usable && record.saved === null));
+        const [confirmZero, setConfirmZero] = useState(false);
+
+        const questions = sets.length ? sets[setIdx].questions : [];
+        const setKey = `${setIdx}:${questions.length}`;
+        const current = marks[setKey] || {};
+        const byTotal = questions.length === 0 || manual !== null;
+        const total = byTotal ? Number(manual || 0) : questions.reduce((sum, q, i) => sum + (current[i] || 0), 0);
+        const hasEntry = !byTotal || (manual !== null && manual !== '' && !Number.isNaN(Number(manual)));
+        const tooHigh = student.max > 0 && total > student.max;
+
+        const commit = (next) => {
+            const rec = { set: setIdx, marks, manual, saved: null, ...next };
+            if (next.set !== undefined) setSetIdx(next.set);
+            if (next.marks !== undefined) setMarks(next.marks);
+            if (next.manual !== undefined) setManual(next.manual);
+            setDirty(true);
+            setConfirmZero(false);
+            onRecord(rec);
+            onTouch();
+        };
+        const setMark = (i, v) => commit({ marks: { ...marks, [setKey]: { ...current, [i]: v } } });
+        const tickAll = () => commit({ marks: { ...marks, [setKey]: Object.fromEntries(questions.map((q, i) => [i, questionMax(q)])) } });
+
+        const alreadyEntered = student.score !== '' && !dirty;
+        const save = () => {
+            if (alreadyEntered) { onSkip(); return; }
+            if (!hasEntry || tooHigh) return;
+            if (total === 0 && !confirmZero) { setConfirmZero(true); return; }
+            onSave(fmt(total), { set: setIdx, marks, manual });
+        };
+
+        const sections = splitSections(questions);
+        return (
+            <section className="se-card" aria-label={student.name}>
+                <header className="se-card-head">
+                    <div>
+                        <h2>{student.name}</h2>
+                        <p>
+                            No. {student.no}
+                            {student.score !== '' && <span className="se-saved">{student.score === 'A' ? 'Marked absent' : `Entered: ${student.score}`}</span>}
+                            {exam.improvement && student.registered === false && <span className="se-warn">Not registered for this exam</span>}
+                        </p>
+                    </div>
+                    <button type="button" className="se-icon-btn" onClick={onClose} aria-label="Close student"><Icon d={CLOSE} /></button>
+                </header>
+
+                <div className="se-tools">
+                    {!byTotal && sets.length > 1 && (
+                        <div className="se-seg" role="group" aria-label="Question paper set">
+                            {sets.map((s, i) => (
+                                <button key={s.label} type="button" aria-pressed={i === setIdx} onClick={() => commit({ set: i })}>{s.label}</button>
+                            ))}
+                        </div>
+                    )}
+                    {!byTotal && <button type="button" className="se-chip" onClick={tickAll}>Tick all</button>}
+                    {questions.length > 0 && (
+                        <button type="button" className="se-chip" onClick={() => commit({ manual: manual === null ? (total ? fmt(total) : '') : null })}>
+                            {manual === null ? 'Type total' : 'Use answer key'}
+                        </button>
+                    )}
+                </div>
+
+                {keyState === 'loading' && <p className="se-note">Loading answer key…</p>}
+                {keyState === 'none' && <p className="se-note">This exam has no answer key yet, so enter the total.</p>}
+                {keyState === 'error' && <p className="se-note">Couldn't load the answer key. You can still enter the total.</p>}
+
+                {byTotal ? (keyState !== 'loading' && (
+                    <TotalPad max={student.max} value={manual || ''} onChange={(v) => commit({ manual: v })} />
+                )) : (
+                    sections.map((sec, si) => (
+                        <div key={`${setKey}-${si}`} className="se-section">
+                            {sections.length > 1 && (
+                                <h3>
+                                    {sec.letter && <i>{sec.letter}</i>}
+                                    <span>{sec.subject || `Section ${sec.letter || si + 1}`}</span>
+                                    <b>{fmt(sec.items.reduce((sum, it) => sum + (current[it.index] || 0), 0))}/{fmt(sec.items.reduce((sum, it) => sum + questionMax(it.q), 0))}</b>
+                                </h3>
+                            )}
+                            <ol>
+                                {sec.items.map((it) => (
+                                    <QuestionRow
+                                        key={it.index} q={it.q} label={it.label} where={sections.length > 1 && sec.subject ? `${sec.subject} ` : ''}
+                                        value={current[it.index] || 0} onChange={(v) => setMark(it.index, v)}
+                                    />
+                                ))}
+                            </ol>
+                        </div>
+                    ))
+                )}
+
+                <footer className="se-savebar">
+                    <div className={`se-total${tooHigh ? ' is-over' : ''}`}>
+                        <b>{alreadyEntered ? student.score : fmt(total)}</b>
+                        <span>{tooHigh ? `over ${fmt(student.max)}` : `/ ${fmt(student.max)}`}</span>
+                    </div>
+                    <button
+                        type="button" className={`se-save${confirmZero ? ' is-confirm' : ''}`} onClick={save}
+                        disabled={!alreadyEntered && (!hasEntry || tooHigh || keyState === 'loading')}
+                    >
+                        {alreadyEntered ? 'Next student' : confirmZero ? 'Tap again to save 0' : 'Save & next'}
+                    </button>
+                </footer>
+            </section>
+        );
+    }
+
+    // ---------- letter by letter search ----------
+    // Adds every letter the remaining names share, so one tap can jump from F to FATHIMA.
+    function extendPrefix(names, prefix) {
+        const left = names.filter((n) => n.startsWith(prefix));
+        if (left.length < 2) return prefix;
+        let p = prefix;
+        while (left.every((n) => n.length > p.length && n[p.length] === left[0][p.length])) p += left[0][p.length];
+        return p;
+    }
+
+    function LetterPicker({ students, path, onPath }) {
+        const prefix = path.length ? path[path.length - 1] : '';
+        const names = students.map((s) => s.letters);
+        const next = {};
+        names.forEach((n) => {
+            if (n.startsWith(prefix) && n.length > prefix.length) next[n[prefix.length]] = (next[n[prefix.length]] || 0) + 1;
+        });
+        return (
+            <div className="se-letters">
+                {prefix && (
+                    <div className="se-prefix">
+                        <span>{prefix}<i /></span>
+                        <button type="button" onClick={() => onPath(path.slice(0, -1))}>Undo letter</button>
+                        <button type="button" onClick={() => onPath([])}>Clear</button>
+                    </div>
+                )}
+                <div className="se-keys">
+                    {Object.keys(next).sort().map((ch) => (
+                        <button key={ch} type="button" onClick={() => onPath([...path, extendPrefix(names, prefix + ch)])} aria-label={`${ch}, ${next[ch]} students`}>
+                            {ch}<small>{next[ch]}</small>
+                        </button>
+                    ))}
+                </div>
+            </div>
+        );
+    }
+
+    // ---------- main screen ----------
+    window.AimsScoreEntry = function AimsScoreEntry({ api, onExit }) {
+        const [files, setFiles] = useState(null);
+        const [setup, setSetup] = useState(() => readLs(LS.setup, { file: '', header: '' }));
+        const [choosing, setChoosing] = useState(() => { const s = readLs(LS.setup, {}); return !s.file ? 'class' : !s.header ? 'exam' : ''; });
+        const [data, setData] = useState(null);
+        const [loadError, setLoadError] = useState('');
+        const [answerKey, setAnswerKey] = useState({ state: 'loading', sets: [] });
+        const [mode, setMode] = useState(() => readLs(LS.mode, 'type'));
+        const [filter, setFilter] = useState('pending');
+        const [query, setQuery] = useState('');
+        const [path, setPath] = useState([]);
+        const [selected, setSelected] = useState('');
+        const [lastSet, setLastSet] = useState(0);
+        const [toast, setToast] = useState(null);
+        const [queue, setQueue] = useState([]);
+
+        const searchRef = useRef(null);
+        const scrollRef = useRef(null);
+        const marksRef = useRef(readLs(LS.marks, {}));
+        const queueRef = useRef([]);
+        const chainRef = useRef(Promise.resolve());
+        const changeRef = useRef(0);
+        const fileRef = useRef(setup.file);
+        fileRef.current = setup.file;
+
+        const { file, header } = setup;
+
+        // --- loading ---
+        const loadFiles = useCallback(() => {
+            setLoadError('');
+            api.getFiles().then(setFiles).catch((e) => setLoadError(e.message || String(e)));
+        }, [api]);
+        useEffect(loadFiles, [loadFiles]);
+
+        const loadClass = useCallback(async (target) => {
+            if (!target) return;
+            const stamp = changeRef.current;
+            try {
+                const d = await api.getClassData(target);
+                if (!d || d.error) throw new Error((d && d.error) || 'No data returned');
+                // Skip a reply that a newer save or class change has already overtaken.
+                if (fileRef.current !== target || stamp !== changeRef.current) return;
+                setData({ ...d, file: target });
+                setLoadError('');
+            } catch (e) {
+                if (fileRef.current === target) setLoadError(e.message || String(e));
+            }
+        }, [api]);
+        useEffect(() => { loadClass(file); }, [file, loadClass]);
+        useEffect(() => api.subscribe(() => loadClass(fileRef.current)), [api, loadClass]);
+
+        useEffect(() => {
+            if (!file || !header) return undefined;
+            let live = true;
+            setAnswerKey({ state: 'loading', sets: [] });
+            api.getAnswerKey(header, baseClass(file)).then((ak) => {
+                const sets = parseSets(ak);
+                if (live) setAnswerKey({ state: sets.length ? 'ready' : 'none', sets });
+            }).catch(() => { if (live) setAnswerKey({ state: 'error', sets: [] }); });
+            return () => { live = false; };
+        }, [api, file, header]);
+
+        // --- save queue: saves run one at a time in the background and survive a reload ---
+        const publishQueue = useCallback(() => {
+            writeLs(LS.queue, queueRef.current);
+            setQueue(queueRef.current.map((q) => ({ ...q })));
+        }, []);
+
+        const runItem = useCallback((item, force) => {
+            item.status = 'saving';
+            item.error = '';
+            publishQueue();
+            chainRef.current = chainRef.current.then(async () => {
+                if (!queueRef.current.includes(item)) return;
+                try {
+                    const fresh = await api.getClassData(item.file);
+                    if (!fresh || fresh.error) throw new Error((fresh && fresh.error) || 'No data returned');
+                    const fatal = (msg) => Object.assign(new Error(msg), { fatal: true });
+                    const col = fresh.headers.indexOf(item.header);
+                    if (col < 3) throw fatal('This exam no longer exists in the class.');
+                    // Rows move when students are added or synced, so find the student again by name.
+                    let found = fresh.rows.map((r, i) => i).filter((i) => String(fresh.rows[i][1] || '').trim() === item.name);
+                    if (found.length > 1) found = found.filter((i) => String(fresh.rows[i][2] || '').trim() === item.phone);
+                    if (found.length !== 1) throw fatal(found.length ? 'Two students share this name and number.' : 'This student is no longer in the class.');
+                    const now = cleanScore(fresh.rows[found[0]][col]);
+                    if (!force && !sameScore(now, item.value) && !item.expected.some((v) => sameScore(v, now))) {
+                        item.status = 'conflict';
+                        item.now = now;
+                        publishQueue();
+                        return;
+                    }
+                    const res = await api.writeCell(item.file, found[0], col, item.value);
+                    if (!res || res.error || res.success === false) throw new Error((res && res.error) || 'The score was not saved.');
+                    changeRef.current += 1;
+                    setData((d) => {
+                        if (!d || d.file !== item.file) return d;
+                        const rows = fresh.rows.map((r) => r.slice());
+                        const row = rows[found[0]];
+                        while (row.length <= col) row.push('');
+                        row[col] = item.value;
+                        return { ...d, ...fresh, rows };
+                    });
+                    queueRef.current = queueRef.current.filter((q) => q !== item);
+                } catch (e) {
+                    item.status = 'failed';
+                    item.fatal = Boolean(e.fatal);
+                    item.error = e.message || String(e);
+                }
+                publishQueue();
+            });
+        }, [api, publishQueue]);
+
+        const enqueue = useCallback((item) => {
+            const older = queueRef.current.filter((q) => q.id === item.id);
+            older.forEach((o) => { item.expected.push(...o.expected, o.value); });
+            queueRef.current = [...queueRef.current.filter((q) => q.id !== item.id), item];
+            changeRef.current += 1;
+            runItem(item, false);
+        }, [runItem]);
+
+        const dropItem = (item) => {
+            queueRef.current = queueRef.current.filter((q) => q.id !== item.id);
+            publishQueue();
+            loadClass(fileRef.current);
+        };
+        const liveItem = (item) => queueRef.current.find((q) => q.id === item.id);
+
+        useEffect(() => {
+            readLs(LS.queue, []).forEach((item) => { queueRef.current.push(item); });
+            queueRef.current.forEach((item) => { if (item.status !== 'conflict') runItem(item, false); });
+            publishQueue();
+            const retry = () => queueRef.current.filter((q) => q.status === 'failed' && !q.fatal).forEach((q) => runItem(q, false));
+            const timer = setInterval(retry, 10000);
+            window.addEventListener('online', retry);
+            return () => { clearInterval(timer); window.removeEventListener('online', retry); };
+        }, [runItem, publishQueue]);
+
+        // --- students ---
+        const exams = useMemo(() => {
+            if (!data || data.file !== file) return [];
+            return data.headers.slice(3).map((h, i) => {
+                const e = parseExam(h);
+                if (!e) return null;
+                const total = data.rows.filter((r) => String(r[1] || '').trim()).length;
+                const entered = data.rows.filter((r) => cleanScore(r[i + 3]) !== '').length;
+                return { ...e, total, entered, position: i };
+            }).filter(Boolean).sort((a, b) => b.order - a.order || b.position - a.position);
+        }, [data, file]);
+        const exam = exams.find((e) => e.header === header) || null;
+
+        const students = useMemo(() => {
+            if (!exam) return [];
+            const col = data.headers.indexOf(header);
+            const meta = (data.improvement_metadata && data.improvement_metadata.student_scores_meta) || {};
+            const waiting = new Map(queue.map((q) => [q.id, q.value]));
+            return data.rows.map((r, i) => {
+                const name = String(r[1] || '').trim();
+                const phone = String(r[2] || '').trim();
+                const id = [file, header, name, phone].join('|');
+                const imp = exam.improvement && meta[name] ? meta[name][header] : null;
+                return {
+                    id, name, phone, no: String(r[0] || i + 1).trim(), letters: lettersOf(name),
+                    score: waiting.has(id) ? waiting.get(id) : cleanScore(r[col]),
+                    max: imp && imp.max_score > 0 ? imp.max_score : exam.max,
+                    registered: imp ? Boolean(imp.is_registered && imp.max_score > 0) : undefined,
+                };
+            }).filter((s) => s.name).sort((a, b) => a.name.localeCompare(b.name));
+        }, [data, exam, file, header, queue]);
+
+        const pending = useMemo(() => students.filter((s) => s.score === ''), [students]);
+        const pool = filter === 'pending' ? pending : students;
+        const letters = mode === 'letters';
+        const prefix = path.length ? path[path.length - 1] : '';
+
+        const results = useMemo(() => {
+            if (letters) return pool.filter((s) => s.letters.startsWith(prefix));
+            const q = query.trim().toUpperCase();
+            if (!q) return pool;
+            if (/^\d+$/.test(q)) return students.filter((s) => s.no.startsWith(q));
+            const words = q.split(/\s+/);
+            // Typing always searches everyone: names that start with the text first, then later words.
+            const rank = (s) => {
+                const n = s.name.toUpperCase();
+                if (n.startsWith(q)) return 0;
+                const parts = n.split(/[^A-Z0-9]+/);
+                if (words.every((w) => parts.some((p) => p.startsWith(w)))) return 1;
+                return n.includes(q) ? 2 : 9;
+            };
+            return students.map((s) => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, s]) => s);
+        }, [letters, pool, prefix, query, students]);
+
+        const searching = letters ? prefix !== '' : query.trim().length >= 2;
+        const active = students.find((s) => s.id === selected) || (!selected && searching && results.length === 1 ? results[0] : null);
+
+        // --- actions ---
+        const startSearch = (focus) => {
+            setSelected('');
+            setQuery('');
+            setPath([]);
+            if (scrollRef.current) scrollRef.current.scrollTop = 0;
+            // Must happen inside the tap itself, or phones will not open the keyboard.
+            if (focus && !letters && searchRef.current) searchRef.current.focus();
+        };
+        const openStudent = (id) => {
+            setSelected(id);
+            setQuery('');
+            if (searchRef.current) searchRef.current.blur();
+            if (scrollRef.current) scrollRef.current.scrollTop = 0;
+        };
+        const examKey = `${file}|${header}`;
+        const keepRecord = (id, rec) => {
+            const all = marksRef.current;
+            const forExam = { ...((all[examKey] && all[examKey].students) || {}), [id]: rec };
+            marksRef.current = { ...all, [examKey]: { at: Date.now(), students: forExam } };
+            const recent = Object.entries(marksRef.current).sort((a, b) => b[1].at - a[1].at).slice(0, 6);
+            marksRef.current = Object.fromEntries(recent);
+            writeLs(LS.marks, marksRef.current);
+        };
+        const recordOf = (id) => {
+            const e = marksRef.current[examKey];
+            return e ? e.students[id] : null;
+        };
+        const save = (student, value, rec) => {
+            keepRecord(student.id, { ...rec, saved: value });
+            setLastSet(rec.set);
+            enqueue({ id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
+            setToast({ id: student.id, text: `${student.name}: ${value}` });
+            startSearch(true);
+        };
+        useEffect(() => {
+            if (!toast) return undefined;
+            const t = setTimeout(() => setToast(null), 5000);
+            return () => clearTimeout(t);
+        }, [toast]);
+
+        const pick = (next, step) => {
+            if (next.file !== file) { setData(null); setLastSet(0); }
+            fileRef.current = next.file;
+            setSetup(next);
+            writeLs(LS.setup, next);
+            setChoosing(step);
+            startSearch(false);
+        };
+        const switchMode = () => {
+            const next = letters ? 'type' : 'letters';
+            setMode(next);
+            writeLs(LS.mode, next);
+            setSelected('');
+            setQuery('');
+            setPath([]);
+        };
+
+        // --- class and exam pickers ---
+        if (choosing === 'class' || !file) {
+            return (
+                <div className="se-root"><div className="se-scroll">
+                    <header className="se-pick-head">
+                        {(file || onExit) && <button type="button" className="se-icon-btn" aria-label="Back" onClick={() => (file ? setChoosing(header ? '' : 'exam') : onExit())}><Icon d={BACK} /></button>}
+                        <h1>Which class?</h1>
+                    </header>
+                    {loadError && <div className="se-error">Couldn't load classes. {loadError}<button type="button" onClick={loadFiles}>Try again</button></div>}
+                    {!files && !loadError && <p className="se-note">Loading classes…</p>}
+                    <div className="se-classes">
+                        {(files || []).map((f) => (
+                            <button key={f} type="button" aria-pressed={f === file} onClick={() => pick({ file: f, header: '' }, 'exam')}>{classLabel(f)}</button>
+                        ))}
+                    </div>
+                </div></div>
+            );
+        }
+
+        if (choosing === 'exam' || !header || (data && !exam)) {
+            return (
+                <div className="se-root"><div className="se-scroll">
+                    <header className="se-pick-head">
+                        <button type="button" className="se-icon-btn" aria-label="Back to classes" onClick={() => setChoosing('class')}><Icon d={BACK} /></button>
+                        <h1>{classLabel(file)}: which exam?</h1>
+                    </header>
+                    {loadError && <div className="se-error">Couldn't load this class. {loadError}<button type="button" onClick={() => loadClass(file)}>Try again</button></div>}
+                    {!data && !loadError && <p className="se-note">Loading exams…</p>}
+                    {data && exams.length === 0 && <p className="se-note">This class has no exams yet. Add one from the main dashboard.</p>}
+                    <ul className="se-exams">
+                        {exams.map((e) => (
+                            <li key={e.header}>
+                                <button type="button" aria-pressed={e.header === header} onClick={() => pick({ file, header: e.header }, '')}>
+                                    <span><b>{examLabel(e)}</b><small>{e.kind}, out of {fmt(e.max)}</small></span>
+                                    <span className={`se-count${e.entered >= e.total ? ' is-done' : ''}`}>{e.entered}/{e.total}</span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div></div>
+            );
+        }
+
+        const problems = queue.filter((q) => q.status !== 'saving');
+        const saving = queue.length - problems.length;
+        const entered = students.length - pending.length;
+
+        return (
+            <div className="se-root">
+                <header className="se-top">
+                    <div className="se-top-row">
+                        <button type="button" className="se-where" onClick={() => setChoosing('class')} aria-label="Change class"><b>{classLabel(file)}</b></button>
+                        <button type="button" className="se-where is-exam" onClick={() => setChoosing('exam')} aria-label="Change exam">{exam ? examLabel(exam) : '…'}</button>
+                        <span className="se-progress" role="status">{saving > 0 ? `Saving ${saving}…` : `${entered}/${students.length}`}</span>
+                    </div>
+                    <div className="se-bar"><i style={{ width: `${students.length ? (entered / students.length) * 100 : 0}%` }} /></div>
+                    <div className="se-search">
+                        {letters ? (
+                            <button type="button" className="se-search-box is-button" onClick={() => startSearch(false)}>{active ? 'Next student' : prefix ? 'Tap the next letter' : 'Tap the first letter'}</button>
+                        ) : (
+                            <label className="se-search-box">
+                                <Icon d={SEARCH} />
+                                <input
+                                    ref={searchRef} type="text" value={query} placeholder="Name or number" aria-label="Search student"
+                                    autoComplete="off" autoCorrect="off" autoCapitalize="characters" spellCheck="false" enterKeyHint="go"
+                                    onChange={(e) => { setQuery(e.target.value); setSelected(''); }}
+                                    onKeyDown={(e) => { if (e.key === 'Enter' && query.trim() && results[0]) openStudent(results[0].id); }}
+                                />
+                                {query && <button type="button" onClick={() => startSearch(true)} aria-label="Clear search"><Icon d={CLOSE} size={18} /></button>}
+                            </label>
+                        )}
+                        <button type="button" className="se-mode" aria-pressed={letters} onClick={switchMode} aria-label="Pick names letter by letter">ABC</button>
+                    </div>
+                </header>
+
+                <div className="se-scroll" ref={scrollRef}>
+                    {problems.map((p) => (
+                        <div key={p.id} className="se-error" role="alert">
+                            {p.status === 'conflict' ? (
+                                <React.Fragment>
+                                    <span><b>{p.name}</b> now has {p.now === '' ? 'no score' : p.now === 'A' ? 'absent' : p.now}, changed on another device. You entered {p.value}.</span>
+                                    <button type="button" onClick={() => runItem(liveItem(p), true)}>Use {p.value}</button>
+                                    <button type="button" onClick={() => dropItem(p)}>Keep {p.now === '' ? 'blank' : p.now}</button>
+                                </React.Fragment>
+                            ) : (
+                                <React.Fragment>
+                                    <span><b>{p.name}: {p.value}</b> isn't saved. {p.error}</span>
+                                    <button type="button" onClick={() => runItem(liveItem(p), false)}>Try again</button>
+                                    <button type="button" onClick={() => dropItem(p)}>Discard</button>
+                                </React.Fragment>
+                            )}
+                        </div>
+                    ))}
+                    {loadError && <div className="se-error">Couldn't refresh this class. {loadError}<button type="button" onClick={() => loadClass(file)}>Try again</button></div>}
+
+                    {!data ? (!loadError && <p className="se-note">Loading students…</p>) : active ? (
+                        <StudentCard
+                            key={`${active.id}|${answerKey.state}`}
+                            student={active} exam={exam} sets={answerKey.sets} keyState={answerKey.state}
+                            record={recordOf(active.id)} defaultSet={lastSet}
+                            onRecord={(rec) => keepRecord(active.id, rec)}
+                            onTouch={() => { if (selected !== active.id) setSelected(active.id); }}
+                            onSave={(value, rec) => save(active, value, rec)}
+                            onSkip={() => startSearch(true)}
+                            onClose={() => startSearch(false)}
+                        />
+                    ) : (
+                        <React.Fragment>
+                            {(letters || !query.trim()) && (
+                                <div className="se-seg se-filter" role="group" aria-label="Which students to list">
+                                    <button type="button" aria-pressed={filter === 'pending'} onClick={() => { setFilter('pending'); setPath([]); }}>Not entered ({pending.length})</button>
+                                    <button type="button" aria-pressed={filter === 'all'} onClick={() => { setFilter('all'); setPath([]); }}>All ({students.length})</button>
+                                </div>
+                            )}
+                            {letters && pool.length > 0 && <LetterPicker students={pool} path={path} onPath={setPath} />}
+                            {results.length === 0 && (
+                                <p className="se-note">
+                                    {query.trim() ? `No student matches "${query.trim()}".` : filter === 'pending' && students.length ? 'Every score is entered for this exam.' : 'No students in this class.'}
+                                </p>
+                            )}
+                            <ul className="se-list">
+                                {results.map((s) => {
+                                    const rec = recordOf(s.id);
+                                    const draft = rec && rec.saved === null;
+                                    return (
+                                        <li key={s.id}>
+                                            <button type="button" onClick={() => openStudent(s.id)}>
+                                                <span className="se-no">{s.no}</span>
+                                                <span className="se-name">{s.name}</span>
+                                                {draft && <span className="se-draft">Not saved</span>}
+                                                {s.score !== '' && <span className="se-score">{s.score === 'A' ? 'Absent' : s.score}</span>}
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </React.Fragment>
+                    )}
+                </div>
+
+                {toast && !active && !problems.some((p) => p.id === toast.id) && (
+                    <div className="se-toast" role="status">
+                        <span>{toast.text}</span>
+                        <button type="button" onClick={() => { openStudent(toast.id); setToast(null); }}>Edit</button>
+                    </div>
+                )}
+            </div>
+        );
+    };
+})();

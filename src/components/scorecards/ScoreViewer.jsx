@@ -39,7 +39,7 @@ window.parseColHeader = function parseColHeader(colName) {
     }
     const match = clean.match(/(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s+([A-Za-z\s]+?)\s+(\d+(?:\.\d+)?)\s*$/);
     const maxScore = match ? parseFloat(match[3]) : 0;
-    const isCumulative = isPrefixedCum || (!isImprovement && maxScore >= 25);
+    const isCumulative = isPrefixedCum || (!isImprovement && maxScore > 25);
     const result = match ? { date: match[1], subjects: match[2].trim(), maxScore, isCumulative, isImprovement } : null;
     _colHeaderCache.set(colName, result);
     return result;
@@ -2893,9 +2893,19 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         return 1;
     }, []);
 
-    // Group consecutive 1-mark questions together into a single scoring step
+    // Group consecutive 1-mark questions of one section together into a single scoring step
     const apSteps = useMemo(() => {
         if (!apActiveQuestions || apActiveQuestions.length === 0) return [];
+        // A new subject or section letter starts a section, which has its own question numbers.
+        const sections = [];
+        const sectionOf = apActiveQuestions.map((q, qi) => {
+            const id = `${q?.section || ''}|${q?.subject || ''}`;
+            if (!sections.length || sections[sections.length - 1].id !== id) {
+                sections.push({ id, first: qi, title: [q?.section, q?.subject].filter(Boolean).join(' · ') });
+            }
+            return sections.length - 1;
+        });
+        const numberOf = (qi) => apActiveQuestions[qi].q_no || String(qi - sections[sectionOf[qi]].first + 1);
         const steps = [];
         let i = 0;
         while (i < apActiveQuestions.length) {
@@ -2903,13 +2913,13 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             const m = getQuestionMaxMarks(q);
             if (m === 1) {
                 const start = i;
-                while (i < apActiveQuestions.length && getQuestionMaxMarks(apActiveQuestions[i]) === 1) {
+                while (i < apActiveQuestions.length && sectionOf[i] === sectionOf[start] && getQuestionMaxMarks(apActiveQuestions[i]) === 1) {
                     i++;
                 }
                 const groupQs = apActiveQuestions.slice(start, i);
                 if (groupQs.length >= 2) {
-                    const firstLabel = groupQs[0].q_no || String(start + 1);
-                    const lastLabel = groupQs[groupQs.length - 1].q_no || String(i);
+                    const firstLabel = numberOf(start);
+                    const lastLabel = numberOf(i - 1);
                     steps.push({
                         isGroup: true,
                         label: `Q${firstLabel}–Q${lastLabel}`,
@@ -2921,7 +2931,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 } else {
                     steps.push({
                         isGroup: false,
-                        label: `Q${q.q_no || (start + 1)}`,
+                        label: `Q${numberOf(start)}`,
                         questions: [q],
                         startNum: start + 1,
                         endNum: start + 1,
@@ -2931,7 +2941,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             } else {
                 steps.push({
                     isGroup: false,
-                    label: `Q${q.q_no || (i + 1)}`,
+                    label: `Q${numberOf(i)}`,
                     questions: [q],
                     startNum: i + 1,
                     endNum: i + 1,
@@ -2940,15 +2950,26 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 i++;
             }
         }
+        steps.forEach(st => {
+            st.section = sectionOf[st.startNum - 1];
+            st.sectionTitle = sections.length > 1 ? sections[st.section].title : '';
+        });
         return steps;
     }, [apActiveQuestions, getQuestionMaxMarks]);
 
     const findStepIndexByQNum = useCallback((qNum) => {
         if (!apSteps.length) return 0;
+        // With several sections, a typed number means that question in the section being marked.
+        if (apSteps[apSteps.length - 1].section > 0) {
+            const here = apSteps[Math.min(apQuestionIdx, apSteps.length - 1)].section;
+            const inSection = apSteps.findIndex(st => st.section === here
+                && st.questions.some((q, k) => (parseInt(q.q_no, 10) || (st.startNum + k - apSteps.find(s => s.section === here).startNum + 1)) === qNum));
+            if (inSection !== -1) return inSection;
+        }
         const found = apSteps.findIndex(st => qNum >= st.startNum && qNum <= st.endNum);
         if (found !== -1) return found;
         return Math.min(apSteps.length - 1, Math.max(0, qNum - 1));
-    }, [apSteps]);
+    }, [apSteps, apQuestionIdx]);
 
     const avgEntries = useMemo(() => {
         if (sessionHistory.length > 0) {
@@ -3837,9 +3858,15 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 else { bg = '#fef3c7'; fg = '#b45309'; bdr = '#fcd34d'; }
                             }
                             if (isCurrent) { bdr = '#7c3aed'; }
+                            const startsSection = st.sectionTitle && (sIdx === 0 || apSteps[sIdx - 1].section !== st.section);
                             return (
+                                <React.Fragment key={sIdx}>
+                                {startsSection && (
+                                    <Box sx={{ width: '100%', fontSize: 11, fontWeight: 800, color: '#0f172a', mt: sIdx === 0 ? 0 : 0.5 }}>
+                                        {st.sectionTitle}
+                                    </Box>
+                                )}
                                 <Box
-                                    key={sIdx}
                                     onClick={() => setApQuestionIdx(sIdx)}
                                     sx={{
                                         px: 0.75,
@@ -3856,6 +3883,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 >
                                     {st.label}{scored !== undefined ? `: ${scored}` : ''}
                                 </Box>
+                                </React.Fragment>
                             );
                         })}
                     </Box>
@@ -3865,7 +3893,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         <Box key={`ap-group-${apSetKey}-${apQuestionIdx}`} sx={{ p: 1.25, bgcolor: '#ffffff', borderRadius: '8px', border: '1px solid rgba(124,58,237,0.2)', display: 'flex', flexDirection: 'column', gap: 0.75 }}>
                             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                                 <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#6d28d9' }}>
-                                    {apCurrentStep.label} (1-Mark Group · {apCurrentStep.questions.length} Qs)
+                                    {apCurrentStep.sectionTitle ? `${apCurrentStep.sectionTitle} · ` : ''}{apCurrentStep.label} (1-Mark Group · {apCurrentStep.questions.length} Qs)
                                 </Typography>
                                 <Chip
                                     label={`Max: ${apCurrentQMax} mks (Enter ↵)`}
@@ -3893,7 +3921,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                         }}
                                     >
                                         <Box component="span" sx={{ fontWeight: 900, color: '#15803d', flexShrink: 0 }}>
-                                            Q{gq.q_no || (apCurrentStep.startNum + gIdx)}
+                                            Q{gq.q_no || (parseInt(apCurrentStep.label.slice(1), 10) + gIdx)}
                                         </Box>
                                         <Box component="span" sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
                                             {gq.answer || '—'}
@@ -3907,7 +3935,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 0.75 }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap' }}>
                                     <Typography sx={{ fontSize: 12, fontWeight: 800, color: '#6d28d9' }}>
-                                        Q{apCurrentQ.q_no || (apQuestionIdx + 1)} ({apQuestionIdx + 1}/{apSteps.length})
+                                        {apCurrentStep.sectionTitle ? `${apCurrentStep.sectionTitle} · ` : ''}{apCurrentStep.label} ({apQuestionIdx + 1}/{apSteps.length})
                                     </Typography>
                                     {apCurrentQ.topic && (
                                         <Chip label={apCurrentQ.topic} size="small" sx={{ height: 19, fontSize: 10, fontWeight: 700, bgcolor: 'rgba(124,58,237,0.08)', color: '#6d28d9' }} />
@@ -4525,6 +4553,16 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>Enter sends scorecard</Typography>}
                     sx={{ mr: { xs: 0, sm: 1 }, userSelect: 'none' }}
                 />
+                <Button
+                    size="small"
+                    variant="outlined"
+                    href="/score-entry"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>smartphone</span>}
+                    title="Fast score entry for phones"
+                    sx={{ textTransform: 'none', fontSize: 12.5, fontWeight: 700, height: 32, borderRadius: '6px' }}
+                >
+                    Phone Entry
+                </Button>
                 <Button
                     size="small"
                     variant={adaptiveMode ? "contained" : "outlined"}
