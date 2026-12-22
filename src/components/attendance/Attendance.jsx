@@ -63,6 +63,8 @@ window.Attendance = function Attendance() {
     const [sheetSearch, setSheetSearch] = useState('');
     const [sheetStatusFilter, setSheetStatusFilter] = useState('All'); // 'All', 'Present', 'Absent'
     const [sheetViewMode, setSheetViewMode] = useState('sheet'); // 'sheet' | 'exam_absent'
+    const [sheetSort, setSheetSort] = useState('name'); // 'name' | 'earliest' | 'latest' (first punch)
+    const [genderView, setGenderView] = useState('all'); // 'all' | 'girls_first' | 'boys_first' | 'girls' | 'boys' | 'unset'
     const [examAbsenceData, setExamAbsenceData] = useState(null);
     const [examAbsenceLoading, setExamAbsenceLoading] = useState(false);
     const [printExamAbsenceOpen, setPrintExamAbsenceOpen] = useState(false);
@@ -581,6 +583,106 @@ window.Attendance = function Attendance() {
     const activeIp = statusData?.current_ip || '192.168.1.201';
     const activePort = statusData?.current_port || 4370;
 
+    // --- Boys / girls and sort order: used by the sheet, Copy as Text and the print preview ---
+    const isHere = r => r.is_present == 1 || r.status === 'P' || r.status === 'Present';
+    const GENDER_GROUPS = [['F', 'Girls'], ['M', 'Boys'], ['', 'Not set']];
+    const arrangeStudents = (list, orderOnly = false) => {
+        const only = { girls: 'F', boys: 'M', unset: '' }[genderView];
+        const rank = { girls_first: ['F', 'M', ''], boys_first: ['M', 'F', ''] }[genderView];
+        const punch = r => (isHere(r) && (r.first_in || r.in_time)) || '';
+        return (list || [])
+            .filter(r => orderOnly || only === undefined || (r.gender || '') === only)
+            .map((r, i) => [r, i])
+            .sort(([a, i], [b, j]) => {
+                if (rank && a.gender !== b.gender) return rank.indexOf(a.gender || '') - rank.indexOf(b.gender || '');
+                if (sheetSort !== 'name' && punch(a) !== punch(b)) {
+                    // Students without a punch come last in both directions.
+                    if (!punch(a) || !punch(b)) return punch(a) ? -1 : 1;
+                    return (punch(a) < punch(b) ? -1 : 1) * (sheetSort === 'latest' ? -1 : 1);
+                }
+                return i - j;
+            })
+            .map(([r]) => r);
+    };
+    const splitGenders = list => genderView.endsWith('_first')
+        ? GENDER_GROUPS.map(([g, label]) => ({ label, items: list.filter(r => (r.gender || '') === g) })).filter(g => g.items.length)
+            .sort((a, b) => list.indexOf(a.items[0]) - list.indexOf(b.items[0]))
+        : [{ label: { girls: 'Girls', boys: 'Boys', unset: 'Boy / girl not set' }[genderView] || '', items: list }];
+
+    const saveGender = async (row, gender) => {
+        const change = (g, sure) => setSheetData(d => {
+            const fix = list => (list || []).map(r => r.enroll_number === row.enroll_number ? { ...r, gender: g, gender_sure: sure } : r);
+            return d && {
+                ...d, attendance: fix(d.attendance),
+                classes: (d.classes || []).map(c => ({ ...c, all_students: fix(c.all_students), present_students: fix(c.present_students), absent_students: fix(c.absent_students) }))
+            };
+        });
+        change(gender, gender !== '');
+        try {
+            const res = await api.setAttendanceGender(row.enroll_number, gender);
+            if (!res.success) throw new Error(res.error || 'Not saved');
+            fetchSheet(true);
+        } catch (e) {
+            change(row.gender, row.gender_sure);
+            setAlertMsg({ type: 'error', text: `Boy/girl was not saved for ${row.name}. ${e.message}` });
+        }
+    };
+
+    const sortControls = (rows = sheetData?.attendance || []) => {
+        const count = g => rows.filter(r => (r.gender || '') === g).length;
+        return (
+            <>
+                <FormControl size="small" sx={{ minWidth: { xs: 'calc(50% - 6px)', sm: 165 } }}>
+                    <InputLabel>Sort by</InputLabel>
+                    <Select value={sheetSort} label="Sort by" SelectDisplayProps={{ 'aria-label': 'Sort by' }} onChange={e => setSheetSort(e.target.value)}>
+                        <MenuItem value="name">Name (A–Z)</MenuItem>
+                        <MenuItem value="earliest">Punch time, earliest first</MenuItem>
+                        <MenuItem value="latest">Punch time, latest first</MenuItem>
+                    </Select>
+                </FormControl>
+                <FormControl size="small" sx={{ minWidth: { xs: 'calc(50% - 6px)', sm: 150 } }}>
+                    <InputLabel>Boys / Girls</InputLabel>
+                    <Select value={genderView} label="Boys / Girls" SelectDisplayProps={{ 'aria-label': 'Boys / Girls' }} onChange={e => setGenderView(e.target.value)}>
+                        <MenuItem value="all">Together</MenuItem>
+                        <MenuItem value="girls_first">Girls first</MenuItem>
+                        <MenuItem value="boys_first">Boys first</MenuItem>
+                        <MenuItem value="girls">Girls only ({count('F')})</MenuItem>
+                        <MenuItem value="boys">Boys only ({count('M')})</MenuItem>
+                        <MenuItem value="unset">Not set ({count('')})</MenuItem>
+                    </Select>
+                </FormControl>
+            </>
+        );
+    };
+
+    const genderCell = r => {
+        const look = { M: ['Boy', '#1d4ed8', '#dbeafe'], F: ['Girl', '#a21caf', '#fae8ff'] };
+        // The web app shows the group; it is set on the attendance server's page.
+        if (!api.setAttendanceGender) return r.gender ? <span style={{ color: look[r.gender][1], fontWeight: 700, fontSize: 12 }}>{look[r.gender][0]}{r.gender_sure ? '' : '?'}</span> : '—';
+        return (
+            <Box role="group" aria-label={`Boy or girl: ${r.name}`} sx={{ display: 'inline-flex', gap: 0.5 }}>
+                {['M', 'F'].map(g => {
+                    const [label, color, bg] = look[g];
+                    const on = r.gender === g;
+                    return (
+                        <Box
+                            key={g} component="button" type="button" aria-pressed={on && Boolean(r.gender_sure)}
+                            title={on && !r.gender_sure ? `${label}? Suggested from the name. Tap to confirm.` : label}
+                            onClick={() => saveGender(r, on && r.gender_sure ? '' : g)}
+                            sx={{
+                                font: 'inherit', fontSize: 11, fontWeight: 700, minWidth: 42, height: 24, px: 0.75, borderRadius: '6px', cursor: 'pointer',
+                                border: `1px ${on && !r.gender_sure ? 'dashed' : 'solid'} ${on ? color : 'rgba(0,0,0,0.14)'}`,
+                                bgcolor: on && r.gender_sure ? bg : '#fff', color: on ? color : '#8a8175'
+                            }}
+                        >
+                            {label}{on && !r.gender_sure ? '?' : ''}
+                        </Box>
+                    );
+                })}
+            </Box>
+        );
+    };
+
     // Filtered Sheet Rows
     const filteredSheetRows = useMemo(() => {
         if (!sheetData) return [];
@@ -592,10 +694,9 @@ window.Attendance = function Attendance() {
             });
         }
         if (!rows || !Array.isArray(rows)) return [];
-        return rows.filter(row => {
-            const status = row.status || (row.is_present === 1 ? 'Present' : 'Absent');
-            if (sheetStatusFilter === 'Present' && status !== 'Present') return false;
-            if (sheetStatusFilter === 'Absent' && status !== 'Absent') return false;
+        return arrangeStudents(rows.filter(row => {
+            if (sheetStatusFilter === 'Present' && !isHere(row)) return false;
+            if (sheetStatusFilter === 'Absent' && isHere(row)) return false;
             if (sheetSearch) {
                 const q = sheetSearch.toLowerCase();
                 const nameMatch = (row.name || row.display_name || '').toLowerCase().includes(q);
@@ -603,8 +704,8 @@ window.Attendance = function Attendance() {
                 if (!nameMatch && !enrollMatch) return false;
             }
             return true;
-        });
-    }, [sheetData, sheetStatusFilter, sheetSearch]);
+        }));
+    }, [sheetData, sheetStatusFilter, sheetSearch, sheetSort, genderView]);
 
     // Filtered Exam Absentees (Present in Biometric, Missing Score in Exam)
     const filteredExamAbsentees = useMemo(() => {
@@ -647,8 +748,8 @@ window.Attendance = function Attendance() {
         } else if (copyFilterStatus === 'Absent') {
             list = list.filter(s => s.status === 'Absent' || s.is_present === 0);
         }
-        return list;
-    }, [sheetData, copyTargetDept, copyFilterStatus]);
+        return arrangeStudents(list);
+    }, [sheetData, copyTargetDept, copyFilterStatus, sheetSort, genderView]);
 
     const generatedCopyText = useMemo(() => {
         return formatStudentListText(previewStudents, {
@@ -822,6 +923,9 @@ window.Attendance = function Attendance() {
         `;
     };
 
+    const groupsHtml = (title, students, statusType, numCols) => splitGenders(students)
+        .map(g => renderSubgroupHtmlString(g.label ? `${title} · ${g.label}` : title, g.items, statusType, numCols)).join('');
+
     const handlePrintClasswise = () => {
         const data = printSheetData || sheetData;
         if (!data) return;
@@ -840,8 +944,8 @@ window.Attendance = function Attendance() {
           </div>
         `;
         (data.classes || []).forEach(c => {
-            const presentList = (c.present_students || []).slice().sort(sortStudentsAZ);
-            const absentList = (c.absent_students || []).slice().sort(sortStudentsAZ);
+            const presentList = arrangeStudents((c.present_students || []).slice().sort(sortStudentsAZ));
+            const absentList = arrangeStudents((c.absent_students || []).slice().sort(sortStudentsAZ));
             html += `
               <div class="print-class-block">
                 <div class="print-class-header">
@@ -852,15 +956,15 @@ window.Attendance = function Attendance() {
                 </div>
             `;
             if (printStatusFilter === 'present_only') {
-                html += renderSubgroupHtmlString('Present', presentList, 'present', numCols);
+                html += groupsHtml('Present', presentList, 'present', numCols);
             } else if (printStatusFilter === 'absent_only') {
-                html += renderSubgroupHtmlString('Absent', absentList, 'absent', numCols);
+                html += groupsHtml('Absent', absentList, 'absent', numCols);
             } else if (printStatusFilter === 'unified_az') {
-                const unified = (c.all_students || [...presentList, ...absentList]).slice().sort(sortStudentsAZ);
-                html += renderSubgroupHtmlString('All Students (A-Z)', unified, 'unified', numCols);
+                const unified = arrangeStudents((c.all_students || [...presentList, ...absentList]).slice().sort(sortStudentsAZ));
+                html += groupsHtml(sheetSort === 'name' ? 'All Students (A-Z)' : 'All Students (punch time)', unified, 'unified', numCols);
             } else {
-                html += renderSubgroupHtmlString('Present', presentList, 'present', numCols);
-                html += renderSubgroupHtmlString('Absent', absentList, 'absent', numCols);
+                html += groupsHtml('Present', presentList, 'present', numCols);
+                html += groupsHtml('Absent', absentList, 'absent', numCols);
             }
             html += `</div>`;
         });
@@ -879,6 +983,7 @@ window.Attendance = function Attendance() {
                         enroll_number: s.enroll_number,
                         name: s.display_name || s.name,
                         department: s.department || c.department,
+                        gender: s.gender,
                         status: (s.is_present == 1 || s.status === 'P' || s.status === 'Present') ? 'Present' : 'Absent',
                         first_in: s.first_in || s.in_time || '—',
                         last_out: s.last_out || s.out_time || '—'
@@ -886,6 +991,7 @@ window.Attendance = function Attendance() {
                 });
             });
         }
+        rows = arrangeStudents(rows).map(r => ({ ...r, status: isHere(r) ? 'Present' : 'Absent' }));
         if (printStatusFilter === 'present_only') {
             rows = rows.filter(r => r.status === 'Present');
         } else if (printStatusFilter === 'absent_only') {
@@ -1630,6 +1736,8 @@ window.Attendance = function Attendance() {
                                 sx={{ width: { xs: '100%', sm: 220 } }}
                             />
 
+                            {sheetViewMode === 'sheet' && sortControls()}
+
                             {sheetViewMode === 'sheet' && (
                                 <FormControlLabel
                                     control={
@@ -1931,18 +2039,27 @@ window.Attendance = function Attendance() {
                                                 <TableCell sx={{ fontWeight: 800 }}>First IN</TableCell>
                                                 <TableCell sx={{ fontWeight: 800 }}>Last OUT</TableCell>
                                                 <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Punches</TableCell>
+                                                <TableCell sx={{ fontWeight: 800 }}>Boy / Girl</TableCell>
                                             </TableRow>
                                         </TableHead>
                                         <TableBody>
                                             {filteredSheetRows.length === 0 ? (
                                                 <TableRow>
-                                                    <TableCell colSpan={8} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
+                                                    <TableCell colSpan={9} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
                                                         No attendance records found for this date/batch selection.
                                                     </TableCell>
                                                 </TableRow>
                                             ) : (
-                                                filteredSheetRows.map((r, idx) => {
-                                                    const isPresent = r.status === 'Present';
+                                                splitGenders(filteredSheetRows).map((group, gi, groups) => [
+                                                    groups.length > 1 && (
+                                                        <TableRow key={`group-${group.label}`} sx={{ bgcolor: '#f1efe9' }}>
+                                                            <TableCell colSpan={9} sx={{ fontWeight: 800, fontSize: 13, py: 0.75 }}>
+                                                                {group.label} ({group.items.length}): {group.items.filter(isHere).length} present, {group.items.filter(r => !isHere(r)).length} absent
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    ),
+                                                    ...group.items.map((r, idx) => {
+                                                    const isPresent = isHere(r);
                                                     return (
                                                         <TableRow 
                                                             key={r.enroll_number || idx}
@@ -1965,15 +2082,17 @@ window.Attendance = function Attendance() {
                                                             </TableCell>
                                                             <TableCell sx={{ textAlign: 'center' }}>
                                                                 <Chip 
-                                                                    label={r.status} 
+                                                                    label={isPresent ? 'P' : 'A'}
+                                                                    title={isPresent ? 'Present' : 'Absent'}
                                                                     size="small"
                                                                     sx={{
                                                                         height: 22,
                                                                         fontWeight: 800,
                                                                         fontSize: 11,
-                                                                        bgcolor: isPresent ? '#ecfdf5' : '#fef2f2',
-                                                                        color: isPresent ? '#047857' : '#b91c1c',
-                                                                        border: `1px solid ${isPresent ? '#a7f3d0' : '#fecaca'}`
+                                                                        bgcolor: isPresent ? '#16a34a' : '#dc2626',
+                                                                        color: '#ffffff',
+                                                                        minWidth: 34,
+                                                                        border: 0
                                                                     }}
                                                                 />
                                                             </TableCell>
@@ -1986,9 +2105,10 @@ window.Attendance = function Attendance() {
                                                             <TableCell sx={{ textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
                                                                 {r.punch_count > 0 ? r.punch_count : 0}
                                                             </TableCell>
+                                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>{genderCell(r)}</TableCell>
                                                         </TableRow>
                                                     );
-                                                })
+                                                })])
                                             )}
                                         </TableBody>
                                     </Table>
@@ -2987,6 +3107,7 @@ window.Attendance = function Attendance() {
                                 <MenuItem value="unified_az">All Students Unified (A-Z)</MenuItem>
                             </Select>
                         </FormControl>
+                        {sortControls(printSheetData?.attendance || [])}
 
                         {/* Quick Class Multi-Select Pills */}
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.6, flexWrap: 'wrap', ml: { xs: 0, md: 'auto' }, width: { xs: '100%', md: 'auto' } }}>
@@ -3073,9 +3194,9 @@ window.Attendance = function Attendance() {
                                     </Typography>
                                 ) : (
                                     printSheetData.classes.map((c) => {
-                                        const presentList = (c.present_students || []).slice().sort(sortStudentsAZ);
-                                        const absentList = (c.absent_students || []).slice().sort(sortStudentsAZ);
-                                        const unifiedList = (c.all_students || [...presentList, ...absentList]).slice().sort(sortStudentsAZ);
+                                        const presentList = arrangeStudents((c.present_students || []).slice().sort(sortStudentsAZ));
+                                        const absentList = arrangeStudents((c.absent_students || []).slice().sort(sortStudentsAZ));
+                                        const unifiedList = arrangeStudents((c.all_students || [...presentList, ...absentList]).slice().sort(sortStudentsAZ));
 
                                         const renderSubgroup = (title, students, statusType) => {
                                             if (!students || students.length === 0) {
@@ -3121,6 +3242,12 @@ window.Attendance = function Attendance() {
                                             );
                                         };
 
+                                        const renderGroups = (title, students, statusType) => splitGenders(students).map(g => (
+                                            <React.Fragment key={statusType + g.label}>
+                                                {renderSubgroup(g.label ? `${title} · ${g.label}` : title, g.items, statusType)}
+                                            </React.Fragment>
+                                        ));
+
                                         return (
                                             <div className="print-class-block" key={c.department}>
                                                 <div className="print-class-header">
@@ -3136,13 +3263,13 @@ window.Attendance = function Attendance() {
                                                         </Box>
                                                     </div>
                                                 </div>
-                                                {printStatusFilter === 'present_only' && renderSubgroup('Present', presentList, 'present')}
-                                                {printStatusFilter === 'absent_only' && renderSubgroup('Absent', absentList, 'absent')}
-                                                {printStatusFilter === 'unified_az' && renderSubgroup('All Students (A-Z)', unifiedList, 'unified')}
+                                                {printStatusFilter === 'present_only' && renderGroups('Present', presentList, 'present')}
+                                                {printStatusFilter === 'absent_only' && renderGroups('Absent', absentList, 'absent')}
+                                                {printStatusFilter === 'unified_az' && renderGroups(sheetSort === 'name' ? 'All Students (A-Z)' : 'All Students (punch time)', unifiedList, 'unified')}
                                                 {printStatusFilter === 'all' && (
                                                     <>
-                                                        {renderSubgroup('Present', presentList, 'present')}
-                                                        {renderSubgroup('Absent', absentList, 'absent')}
+                                                        {renderGroups('Present', presentList, 'present')}
+                                                        {renderGroups('Absent', absentList, 'absent')}
                                                     </>
                                                 )}
                                             </div>
@@ -3273,6 +3400,7 @@ window.Attendance = function Attendance() {
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                         {/* Class and Filter Selectors */}
                         <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
+                            {sortControls()}
                             <FormControl size="small" sx={{ minWidth: 170 }}>
                                 <InputLabel>Select Class / Batch</InputLabel>
                                 <Select

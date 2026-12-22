@@ -233,6 +233,8 @@ export const attendanceFirebaseApi = {
         department: dept,
         designation: u.designation || '',
         contact: u.contact || '',
+        gender: u.gender || '',
+        gender_sure: Boolean(u.gender_sure),
         status: isPresent ? 'Present' : 'Absent',
         is_present: isPresent ? 1 : 0,
         first_punch: firstIn,
