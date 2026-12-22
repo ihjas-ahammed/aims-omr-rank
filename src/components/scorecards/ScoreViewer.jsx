@@ -85,6 +85,53 @@ function digitFromKeyCode(e) {
     return m ? m[1] : null;
 }
 
+// The switch for auto send, which runs on the main server. The web app has no switch, but its marks are sent too.
+window.AutoSendSwitch = function AutoSendSwitch({ onSent }) {
+    const { useState, useEffect } = React;
+    const { Box, Checkbox, FormControlLabel, Typography } = MaterialUI;
+    const [state, setState] = useState(null);
+
+    useEffect(() => {
+        let ended = false;
+        const load = () => window.api.getAutoSend().then(res => { if (!ended && res && res.success) setState(res); }).catch(() => {});
+        const changed = (e) => { if (e.detail?.files?.includes('auto_send')) { load(); onSent(); } };
+        load();
+        window.addEventListener('aims:rtdb-updated', changed);
+        return () => { ended = true; window.removeEventListener('aims:rtdb-updated', changed); };
+    }, []);
+
+    if (!state) return null;
+    const toggle = async (on) => {
+        const method = localStorage.getItem('quick_send_method') || window._aims_default_whatsapp_mode || 'desktop';
+        setState({ ...state, on });
+        try {
+            const res = await window.api.setAutoSend(on, method);
+            if (!res.success) throw new Error(res.error);
+            setState(res);
+        } catch (err) {
+            setState(state);
+            alert('Auto send was not changed: ' + err.message);
+        }
+    };
+    const open = state.items.filter(i => i.status === 'waiting' || i.status === 'sending');
+    const failed = state.items.filter(i => i.status === 'failed');
+    const sent = state.items.filter(i => i.status === 'sent');
+    const now = open.find(i => i.status === 'sending') || open[0];
+    const text = !state.on && !open.length ? '' : now
+        ? `${now.status === 'sending' ? 'Sending' : now.note || 'Waiting'}: ${now.name}${open.length > 1 ? ` +${open.length - 1}` : ''}`
+        : failed.length ? `Not sent: ${failed[failed.length - 1].name}` : sent.length ? `Sent: ${sent[sent.length - 1].name}` : 'Ready';
+    return (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }} title={failed.map(i => `${i.name}: ${i.note}`).join('\n') || 'Sends the scorecard when a mark is added on a phone or in the web app'}>
+            <FormControlLabel
+                control={<Checkbox checked={state.on} onChange={e => toggle(e.target.checked)} size="small" sx={{ p: 0.5 }} />}
+                label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>Auto send from other devices</Typography>}
+                sx={{ mr: 0, userSelect: 'none' }}
+            />
+            {text && <Typography role="status" sx={{ fontSize: 12, fontWeight: 600, color: failed.length && !now ? '#b3261e' : 'text.secondary' }}>{text}</Typography>}
+        </Box>
+    );
+};
+
 window.CompactStudentCard = function CompactStudentCard({ student, isSent, isSelected, onToggleSelect, onExpand, onQuickScoreSave, inputRef, onScoreEnter, onSendTriggered, enterSends, onQuickAssignImp, onQuickEditSubjects, onToggleSent, isActivePaper, onSelectActivePaper, adaptiveMode, onActivity, gradingPanel }) {
     const { useState, useEffect } = React;
     const { Box, Typography, TextField, Chip, IconButton, Checkbox } = MaterialUI;
@@ -148,6 +195,7 @@ window.CompactStudentCard = function CompactStudentCard({ student, isSent, isSel
 
         const payload = {
             filename: student.file,
+            student: student.name,
             col_index: student.latestIdx,
             date_str: parsed.date,
             subjects: studentSubjects || parsed.subjects,
@@ -194,6 +242,7 @@ window.CompactStudentCard = function CompactStudentCard({ student, isSent, isSel
         try {
             const payload = {
                 filename: student.file,
+                student: student.name,
                 col_index: student.latestIdx,
                 row_index: student.rowIndex,
                 max_score: studentMaxScore || parsed.maxScore,
@@ -2118,6 +2167,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         }
     };
 
+    const refreshSentStatusRef = useRef(null);
+    refreshSentStatusRef.current = refreshSentStatus;
     useEffect(() => {
         refreshSentStatus(activeExamDate);
     }, [activeExamDate]);
@@ -2435,6 +2486,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             const sendKey = `${s.file}::${s.rowIndex}::${s.latestIdx}`;
             const payload = {
                 filename: s.file,
+                student: s.name,
                 col_index: s.latestIdx,
                 date_str: parsed.date,
                 subjects: studentSubjects || parsed.subjects,
@@ -3362,6 +3414,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
 
                 const payload = {
                     filename: activeStudent.file,
+                    student: activeStudent.name,
                     col_index: activeStudent.latestIdx,
                     date_str: parsed ? parsed.date : '',
                     subjects: studentSubjects || (parsed ? parsed.subjects : ''),
@@ -4615,6 +4668,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>Enter sends scorecard</Typography>}
                     sx={{ mr: { xs: 0, sm: 1 }, userSelect: 'none' }}
                 />
+                {window.api.getAutoSend && <window.AutoSendSwitch onSent={() => refreshSentStatusRef.current()} />}
                 <Button
                     size="small"
                     variant="outlined"
