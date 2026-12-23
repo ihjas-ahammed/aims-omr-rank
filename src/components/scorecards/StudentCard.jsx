@@ -274,9 +274,9 @@ window.StudentCard = function StudentCard({ headers, row, rowIndex, filename, at
             let timestamp = 0;
 
             if (parsed && parsed.date) {
-                const d = window.parseDate ? window.parseDate(parsed.date) : new Date(0);
+                const d = window.parseDate(parsed.date);
                 const m = d.getMonth();
-                const y = d.getFullYear() || 2026;
+                const y = d.getFullYear();
                 key = `${y}-${String(m + 1).padStart(2, '0')}`;
                 const mName = monthNames[m] || 'Month';
                 title = `${mName} ${y}`;

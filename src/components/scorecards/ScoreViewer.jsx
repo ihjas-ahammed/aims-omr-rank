@@ -47,22 +47,6 @@ window.parseColHeader = function parseColHeader(colName) {
     return result;
 }
 
-const _dateCache = new Map();
-window.parseDate = function parseDate(dateStr) {
-    if (!dateStr) return new Date(0);
-    if (_dateCache.has(dateStr)) return _dateCache.get(dateStr);
-    const parts = dateStr.split('/');
-    const day = parseInt(parts[0], 10);
-    const month = parseInt(parts[1], 10) - 1;
-    let year = 2026;
-    if (parts.length > 2) {
-        year = parseInt(parts[2], 10);
-        if (year < 100) year += 2000;
-    }
-    const result = new Date(year, month, day);
-    _dateCache.set(dateStr, result);
-    return result;
-}
 window.compareExams = function compareExams(header1, header2) {
     const p1 = window.parseColHeader(header1);
     const p2 = window.parseColHeader(header2);

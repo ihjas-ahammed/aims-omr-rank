@@ -1,10 +1,16 @@
 import React from 'react';
 import * as MaterialUI from '@mui/material';
-import { scorecardsApi as api } from '../../services/scorecardsFirebaseService';
+import { examDate, scorecardsApi as api } from '../../services/scorecardsFirebaseService';
 if (typeof window !== 'undefined') {
   window.React = React;
   window.MaterialUI = MaterialUI;
   window.api = api;
+  // Defined in static/js/api.js on the server
+  window.parseDate = (dateStr) => {
+    if (!dateStr) return new Date(0);
+    const [day, month, year] = String(dateStr).trim().split('/').map(Number);
+    return year ? new Date(year < 100 ? year + 2000 : year, month - 1, day) : examDate(day, month);
+  };
 }
 const { Box, Typography } = MaterialUI;
 

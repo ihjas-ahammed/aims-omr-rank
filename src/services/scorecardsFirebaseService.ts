@@ -129,6 +129,19 @@ function parseHeaderParts(header: string) {
   return { day, month, subject, maxScore, isCum, isImp };
 }
 
+// The date of an exam. Headers have only day and month, and the school year runs from April to March.
+// A date more than 30 days ahead is from the year before. The same rule as exam_year in AUTO TEXT/main/utils.py.
+export function examDate(day: number, month: number): Date {
+  const now = new Date();
+  const year = now.getFullYear() - (now.getMonth() < 3 ? 1 : 0) + (month < 4 ? 1 : 0);
+  const date = new Date(year, month - 1, day);
+  return date.getTime() - now.getTime() > 30 * 24 * 60 * 60 * 1000 ? new Date(year - 1, month - 1, day) : date;
+}
+
+const isoDate = (p: { day: number; month: number }) =>
+  `${examDate(p.day, p.month).getFullYear()}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}T00:00:00Z`;
+
+// The key of an exam in Firebase. 2026 is part of the name in every month, not the year of the exam.
 function headerToDocId(header: string): string | null {
   const p = parseHeaderParts(header);
   if (!p) return null;
@@ -160,8 +173,8 @@ function compareHeaderChrono(h1: string, h2: string): number {
   if (!p1 && !p2) return h1.localeCompare(h2);
   if (!p1) return -1;
   if (!p2) return 1;
-  const d1 = new Date(2026, p1.month - 1, p1.day).getTime();
-  const d2 = new Date(2026, p2.month - 1, p2.day).getTime();
+  const d1 = examDate(p1.day, p1.month).getTime();
+  const d2 = examDate(p2.day, p2.month).getTime();
   if (d1 !== d2) return d1 - d2;
   return h1.localeCompare(h2);
 }
@@ -433,7 +446,7 @@ async function saveCells(st: ClassStudent, cells: Record<string, string>, questi
       max_score: p.maxScore,
       subject: p.subject,
       subject_string: p.subject,
-      date: new Date(Date.UTC(2026, p.month - 1, p.day)).toISOString().replace('.000Z', 'Z'),
+      date: isoDate(p),
       exam_type: p.isImp ? 'IMPROVEMENT DAILY EXAMS' : p.isCum ? 'CUMULATIVE EXAMS' : 'DAILY EXAMS',
       is_improvement: p.isImp,
     };
@@ -601,7 +614,7 @@ export const scorecardsApi = {
           subject_string: newParts.subject,
           is_improvement: newParts.isImp,
           exam_type: newParts.isImp ? 'IMPROVEMENT DAILY EXAMS' : (newParts.isCum ? 'CUMULATIVE EXAMS' : 'DAILY EXAMS'),
-          date: new Date(Date.UTC(2026, newParts.month - 1, newParts.day)).toISOString().replace('.000Z', 'Z'),
+          date: isoDate(newParts),
         };
         delete results[escOld];
         results[escNew] = moved;
