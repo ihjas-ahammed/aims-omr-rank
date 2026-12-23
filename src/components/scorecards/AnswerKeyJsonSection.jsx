@@ -173,7 +173,7 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
                     label={
                         <Box>
                             <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Question-wise valuation</Typography>
-                            <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>Opens in Adaptive+ and saves the marks of every question.</Typography>
+                            <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>Phone entry saves the marks of every question.</Typography>
                         </Box>
                     }
                 />

@@ -1274,7 +1274,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     };
 
     // --- Adaptive Valuation Mode & Speedometer states ---
-    const [adaptivePref, setAdaptivePref] = useState(() => localStorage.getItem('aims_adaptive_valuation_mode') === 'true' || localStorage.getItem('aims_adaptive_plus_mode') === 'true');
+    const [adaptiveMode, setAdaptiveMode] = useState(() => localStorage.getItem('aims_adaptive_valuation_mode') === 'true' || localStorage.getItem('aims_adaptive_plus_mode') === 'true');
     const [showSpeed, setShowSpeed] = useState(() => localStorage.getItem('aims_show_speed_mode') === 'true');
     const cockpitRef = useRef(null);
     const [activeStudentKey, setActiveStudentKey] = useState(null);
@@ -1283,9 +1283,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     const [composeBuffer, setComposeBuffer] = useState('');
     const composeRef = useRef('');
     const appendCompose = (d) => { composeRef.current += d; setComposeBuffer(composeRef.current); };
-    // Exams with question-wise valuation open in Adaptive+ and keep the marks of every question.
+    // Exams with question-wise valuation keep the marks of every question that is marked in Adaptive+.
     const [questionWiseExams, setQuestionWiseExams] = useState([]);
-    const [adaptiveChoice, setAdaptiveChoice] = useState({});     // exam -> switched off or on here
     const [questionMarks, setQuestionMarks] = useState({ exam: '', names: {} });
     const savedQuestionsRef = useRef(() => null);
     const waitForSavedRef = useRef('');     // the opened student whose saved marks are still loading
@@ -2959,14 +2958,12 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         return firstPending || filteredStudents[0];
     }, [filteredStudents, activeStudentKey]);
 
-    // Each class can have another exam, so Adaptive+ follows the exam of the student being marked.
+    // Each class can have another exam, so this follows the exam of the student being marked.
     const examOf = (s) => `${s.latestHeader}::${s.file.replace(/\.csv$/i, '').split('_')[0].toUpperCase()}`;
-    const adaptiveFor = (exam) => (questionWiseExams.includes(exam) ? adaptiveChoice[exam] ?? true : adaptivePref);
     const gradedExam = examOf(activeStudent || { latestHeader: effectiveExamHeader, file: selectedFiles[0] || '' });
     const [gradedHeader, gradedBase] = gradedExam.split('::');
     const gradedFile = activeStudent ? activeStudent.file : '';
     const questionWise = questionWiseExams.includes(gradedExam);
-    const adaptiveMode = adaptiveFor(gradedExam);
 
     useEffect(() => {
         if (!questionWise || !gradedFile) return undefined;
@@ -4809,7 +4806,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 <Button
                     size="small"
                     variant={adaptiveMode ? "contained" : "outlined"}
-                    onClick={() => questionWise ? setAdaptiveChoice(prev => ({ ...prev, [gradedExam]: !adaptiveMode })) : setAdaptivePref(prev => {
+                    onClick={() => setAdaptiveMode(prev => {
                         const next = !prev;
                         localStorage.setItem('aims_adaptive_valuation_mode', next ? 'true' : 'false');
                         localStorage.removeItem('aims_adaptive_plus_mode');
@@ -5112,7 +5109,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                     isActivePaper={isThisActive}
                                     onSelectActivePaper={() => selectStudentForGrading(s)}
                                     gradingPanel={(adaptiveMode || adaptivePlusMode) ? miniGradingPanel : null}
-                                    adaptiveMode={adaptiveFor(examOf(s))}
+                                    adaptiveMode={adaptiveMode}
                                     onActivity={registerActivity}
                                 />
                                 {isThisActive && adaptivePlusMode && adaptivePlusPanel}
