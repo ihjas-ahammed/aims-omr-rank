@@ -101,8 +101,9 @@
 .se-card-head p { margin-top: 2px; font-size: 12px; color: var(--soft); display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .se-saved { color: var(--green); font-weight: 700; }
 .se-warn { color: var(--red); font-weight: 700; }
-.se-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 12px 8px; font-size: 12.5px; }
-.se-tools .se-seg button { padding: 0 9px; }
+.se-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 5px; padding: 4px 10px 8px; font-size: 12.5px; }
+.se-tools .se-chip { padding: 0 8px; }
+.se-tools .se-seg button { padding: 0 8px; }
 .se-chip { min-height: 36px; padding: 0 10px; border: 1px solid var(--line) !important; border-radius: 9px; font-weight: 700 !important; }
 .se-chip[aria-pressed=true] { border-color: var(--ink) !important; background: var(--ink); color: var(--card); }
 .se-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
@@ -110,13 +111,14 @@
 .se-away { flex: none; font-size: 12px; font-weight: 700; color: var(--soft); }
 .se-group { flex: none; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; background: #e3eefc; color: #1d4f91; }
 .se-qwise { padding: 1px 7px; border-radius: 6px; font-weight: 700; background: #ede7f9; color: #5b2bb5; }
-.se-sec-toggle small { margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--soft); }
+.se-sec-toggle small, .se-sec-name small { margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--soft); }
 .se-card > .se-note { padding: 2px 12px 12px; }
 
 .se-section h3 { position: sticky; top: -8px; z-index: 1; margin: 0; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 8px 0 0; background: #ebe6dc; border-top: 1px solid var(--line); font-size: 13.5px; font-weight: 800; }
 .se-sec-toggle { flex: 1; min-width: 0; min-height: 46px; padding: 3px 4px 3px 8px !important; display: flex; align-items: center; gap: 8px; text-align: left; }
 .se-sec-toggle svg { flex: none; color: var(--soft); transform: rotate(-90deg); transition: transform .15s; }
 .se-sec-toggle[aria-expanded=true] svg { transform: none; }
+.se-sec-name { flex: 1; min-width: 0; min-height: 34px; padding: 2px 4px 2px 10px; display: flex; align-items: center; gap: 8px; }
 .se-section h3 i { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--ink); color: #fff; font-style: normal; font-size: 12px; }
 .se-section h3 span { flex: 1; min-width: 0; }
 .se-section h3 b { font-variant-numeric: tabular-nums; color: var(--soft); }
@@ -124,7 +126,7 @@
 .se-tick-all::before { content: ""; position: absolute; inset: -5px -8px; }
 .se-tick-all[aria-pressed=true] { background: var(--green) !important; border-color: var(--green) !important; color: #fff !important; }
 /* a double tap gives full marks, so it must not zoom or select text */
-.se-q, .se-sec-toggle { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.se-q, .se-sec-toggle, .se-sec-name { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .se-q { border-top: 1px solid var(--line); }
 .se-q-main { display: grid; grid-template-columns: minmax(0, 1fr) 76px 40px; align-items: center; gap: 8px; padding: 3px 8px 3px 12px; }
 .se-q.is-full { background: #f0f8f1; }
@@ -149,6 +151,21 @@
 .se-scheme { border-left: 3px solid var(--line); padding-left: 10px !important; }
 .se-scheme li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
 .se-scheme li span { min-width: 0; }
+
+/* blind mode: question numbers as blocks */
+.se-section h3:has(.se-sec-name) { min-height: 34px; }
+.se-sec-name + .se-tick-all { height: 26px; }
+.se-sec-name + .se-tick-all::before { inset: -4px -8px; }
+.se-blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; padding: 7px 10px 8px; border-top: 1px solid var(--line); }
+.se-root .se-block { position: relative; height: 46px; padding: 0; border: 1.5px solid #cfc8ba; border-radius: 10px; background: var(--card); font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.se-root .se-block.is-full { background: var(--green); border-color: var(--green); color: #fff; }
+.se-root .se-block.is-part { padding-bottom: 13px; border-color: var(--amber); background: linear-gradient(to right, #fbdfae var(--fill), #fdf6e7 var(--fill)); color: #7c3a06; }
+.se-block small { position: absolute; left: 0; right: 0; bottom: 4px; font-size: 11px; font-weight: 700; line-height: 1; }
+.se-root .se-block.is-active { box-shadow: 0 0 0 3px rgba(37, 99, 196, .4); }
+.se-part { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 2; max-width: 600px; margin: 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px 12px; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(26, 23, 20, .1); font-weight: 700; }
+.se-part input[type=range] { flex: 1; min-width: 0; height: 40px; }
+.se-part output { min-width: 30px; text-align: right; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.se-scroll:has(.se-part) { padding-bottom: 134px; }
 
 /* sliders: a sideways drag changes marks, a vertical swipe still scrolls the page */
 .se-root input[type=range] { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 24px; margin: 0; background: none; touch-action: pan-y; cursor: pointer; }

@@ -19,7 +19,7 @@
 (function () {
     const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React;
 
-    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue', runOn: 'aims_se_run_on', showAbsent: 'aims_se_show_absent' };
+    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue', runOn: 'aims_se_run_on', blind: 'aims_se_blind', showAbsent: 'aims_se_show_absent' };
     const readLs = (key, fallback) => {
         try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
     };
@@ -198,24 +198,12 @@
     }
 
     // ---------- one question ----------
-    function QuestionRow({ q, label, where, value, onChange, onDone }) {
+    function QuestionRow({ q, label, where, value, onChange }) {
         const [open, setOpen] = useState(false);
-        // onDone: a score was set by the tick, or by letting go of the slider. Arrow keys move the
-        // slider step by step, so they never count as done.
-        const sliderRef = useRef(null);
-        const doneRef = useRef(null);
-        const byPointer = useRef(false);
-        doneRef.current = onDone;
-        useEffect(() => {
-            const slider = sliderRef.current;
-            const released = () => { if (byPointer.current && doneRef.current) doneRef.current(); };
-            slider.addEventListener('change', released);
-            return () => slider.removeEventListener('change', released);
-        }, []);
         const max = questionMax(q);
         const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
         const scheme = q.valuation_scheme;
-        const tick = () => { onChange(state === 'full' ? 0 : max); if (state !== 'full' && onDone) onDone(); };
+        const tick = () => onChange(state === 'full' ? 0 : max);
         const onTap = useTaps();
         const tapRow = (e) => {
             if (e.target.closest('.se-q-slide, .se-tick')) return;
@@ -232,11 +220,8 @@
                     <div className="se-q-slide">
                         <span className="se-q-mark"><b>{fmt(value)}</b>/{fmt(max)}</span>
                         <input
-                            ref={sliderRef}
                             type="range" min="0" max={max} step="1" value={value}
                             style={{ '--fill': `${(value / max) * 100}%` }}
-                            onPointerDown={() => { byPointer.current = true; }}
-                            onKeyDown={() => { byPointer.current = false; }}
                             aria-label={`Marks for ${where}question ${label}`}
                             onChange={(e) => onChange(Number(e.target.value))}
                         />
@@ -267,6 +252,59 @@
                     </div>
                 )}
             </li>
+        );
+    }
+
+    // ---------- blind mode: only the question numbers ----------
+    // Tap: full marks, or none again. Hold (or right click): the slider opens, and sliding on without
+    // letting go already sets the marks.
+    function QuestionBlock({ label, name, max, value, active, onChange, onHold }) {
+        const press = useRef(null);                 // { x, from, timer, held }
+        useEffect(() => () => clearTimeout(press.current && press.current.timer), []);
+        const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
+        const hold = (el, id) => {
+            const p = press.current;
+            if (p) {
+                if (p.held) return;
+                clearTimeout(p.timer);
+                p.held = true;
+                if (id !== undefined && el.isConnected) { try { el.setPointerCapture(id); } catch (err) { /* the finger is gone */ } }
+            }
+            if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(15);
+            onHold();
+        };
+        const down = (e) => {
+            if (e.button !== 0) { press.current = null; return; }
+            const el = e.currentTarget;
+            const id = e.pointerId;
+            press.current = { x: e.clientX, y: e.clientY, from: value, held: false, down: true, timer: setTimeout(() => hold(el, id), 380) };
+        };
+        const move = (e) => {
+            const p = press.current;
+            if (!p || !p.down) return;
+            const dx = e.clientX - p.x;
+            if (!p.held) {
+                if (Math.hypot(dx, e.clientY - p.y) > 10) clearTimeout(p.timer);
+                return;
+            }
+            const next = Math.min(max, Math.max(0, Math.round(p.from + dx / 32)));
+            if (next !== value) onChange(next);
+        };
+        const up = () => { if (press.current) { clearTimeout(press.current.timer); press.current.down = false; } };
+        const click = () => {
+            const held = press.current && press.current.held;
+            press.current = null;
+            if (!held) onChange(state === 'full' ? 0 : max);
+        };
+        return (
+            <button
+                type="button" className={`se-block is-${state}${active ? ' is-active' : ''}`} style={{ '--fill': `${(value / max) * 100}%` }}
+                aria-label={`${name}, ${fmt(value)} of ${fmt(max)}`} aria-pressed={state === 'full'}
+                onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClick={click}
+                onContextMenu={(e) => { e.preventDefault(); hold(e.currentTarget); }}
+            >
+                {label}{state === 'part' && <small>{fmt(value)}/{fmt(max)}</small>}
+            </button>
         );
     }
 
@@ -334,11 +372,11 @@
         const [manual, setManual] = useState(usable && record.manual !== null ? record.manual : null);
         const [dirty, setDirty] = useState(Boolean(usable && record.saved === null));
         const [confirmZero, setConfirmZero] = useState(false);
+        const [blind, setBlind] = useState(() => readLs(LS.blind, false));
+        const [sliding, setSliding] = useState(null);       // blind mode: the question with the slider
         // Sections start closed and one is open at a time. The open one scrolls to the top.
         const [openSec, setOpenSec] = useState(null);
         const openRef = useRef(null);
-        const nextTimer = useRef(0);
-        useEffect(() => () => clearTimeout(nextTimer.current), []);
         useLayoutEffect(() => {
             const el = openRef.current;
             const box = el && el.closest('.se-scroll');
@@ -347,6 +385,16 @@
             const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             box.scrollTo({ top: box.scrollTop + top, behavior: calm ? 'auto' : 'smooth' });
         }, [openSec]);
+
+        // The slider opens at the bottom: move the held block up when it would be covered.
+        const sliderRef = useRef(null);
+        useLayoutEffect(() => {
+            const bar = sliderRef.current;
+            const box = bar && bar.closest('.se-scroll');
+            const block = box && box.querySelector('.se-block.is-active');
+            const hidden = block ? block.getBoundingClientRect().bottom + 10 - bar.getBoundingClientRect().top : 0;
+            if (hidden > 0) box.scrollTop += hidden;
+        }, [sliding]);
 
         const questions = sets.length ? sets[setIdx].questions : [];
         const setKey = `${setIdx}:${questions.length}`;
@@ -358,8 +406,7 @@
 
         const commit = (next) => {
             const rec = { set: setIdx, marks, manual, saved: null, ...next };
-            clearTimeout(nextTimer.current);
-            if (next.set !== undefined) { setSetIdx(next.set); setOpenSec(null); }
+            if (next.set !== undefined) { setSetIdx(next.set); setOpenSec(null); setSliding(null); }
             if (next.marks !== undefined) setMarks(next.marks);
             if (next.manual !== undefined) setManual(next.manual);
             setDirty(true);
@@ -378,7 +425,6 @@
             beforeRef.current[id] = full ? null : old;
             const next = Object.fromEntries(items.map((it) => [it.index, full ? old[it.index] || 0 : questionMax(it.q)]));
             commit({ marks: { ...marks, [setKey]: { ...current, ...next } } });
-            return !full;
         };
         const tickAll = () => commit({ marks: { ...marks, [setKey]: Object.fromEntries(questions.map((q, i) => [i, questionMax(q)])) } });
 
@@ -395,12 +441,11 @@
         const [runOn, setRunOn] = useState(() => readLs(LS.runOn, false));
         const switchNumbers = () => { writeLs(LS.runOn, !runOn); setRunOn(!runOn); };
         const onTap = useTaps();
-        const showSection = (si) => { clearTimeout(nextTimer.current); setOpenSec(si); };
-        // Wait a moment so the tick is seen, and so a second tap can still undo it.
-        const finishSection = (si) => {
-            clearTimeout(nextTimer.current);
-            nextTimer.current = setTimeout(() => setOpenSec(si + 1 < sections.length ? si + 1 : null), 300);
-        };
+        const switchBlind = () => { writeLs(LS.blind, !blind); setBlind(!blind); setSliding(null); setOpenSec(null); };
+        const labelOf = (it) => (runOn && sections.length > 1 ? String(it.index + 1) : it.label);
+        const whereOf = (sec) => (sections.length > 1 && sec.subject ? `${sec.subject} ` : '');
+        const slidingSec = blind && !byTotal && sliding !== null ? sections.find((sec) => sec.items.some((it) => it.index === sliding)) : null;
+        const slidingItem = slidingSec ? slidingSec.items.find((it) => it.index === sliding) : null;
         return (
             <section className="se-card" aria-label={student.name}>
                 <header className="se-card-head">
@@ -431,6 +476,7 @@
                             {manual === null ? 'Type total' : 'Use answer key'}
                         </button>
                     )}
+                    {!byTotal && <button type="button" className="se-chip" aria-pressed={blind} onClick={switchBlind}>Blind</button>}
                 </div>
 
                 {keyState === 'loading' && <p className="se-note">Loading answer key…</p>}
@@ -443,21 +489,30 @@
                     <TotalPad max={student.max} value={manual || ''} onChange={(v) => commit({ manual: v })} />
                 )) : (
                     sections.map((sec, si) => {
-                        const isOpen = sections.length === 1 || openSec === si;
-                        const tickSection = () => { if (toggleSection(sec.items) && isOpen) finishSection(si); };
+                        const isOpen = blind || sections.length === 1 || openSec === si;
+                        const tickSection = () => { setSliding(null); toggleSection(sec.items); };
+                        const title = (
+                            <>
+                                {sec.letter && <i>{sec.letter}</i>}
+                                <span>
+                                    {sec.subject || `Section ${sec.letter || si + 1}`}
+                                    {runOn && sections.length > 1 && <small>{sec.items[0].index + 1}{sec.items.length > 1 && `–${sec.items[sec.items.length - 1].index + 1}`}</small>}
+                                </span>
+                                <b>{fmt(sec.items.reduce((sum, it) => sum + (current[it.index] || 0), 0))}/{fmt(sec.items.reduce((sum, it) => sum + questionMax(it.q), 0))}</b>
+                            </>
+                        );
                         return (
                         <div key={`${setKey}-${si}`} className="se-section" ref={openSec === si ? openRef : null}>
-                            {sections.length > 1 && (
+                            {(sections.length > 1 || (blind && sec.subject)) && (
                                 <h3>
-                                    <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={(e) => onTap(e, si, () => showSection(isOpen ? null : si), tickSection)}>
-                                    <Icon d={DOWN} size={18} />
-                                    {sec.letter && <i>{sec.letter}</i>}
-                                    <span>
-                                        {sec.subject || `Section ${sec.letter || si + 1}`}
-                                        {runOn && <small>{sec.items[0].index + 1}{sec.items.length > 1 && `–${sec.items[sec.items.length - 1].index + 1}`}</small>}
-                                    </span>
-                                    <b>{fmt(sec.items.reduce((sum, it) => sum + (current[it.index] || 0), 0))}/{fmt(sec.items.reduce((sum, it) => sum + questionMax(it.q), 0))}</b>
-                                    </button>
+                                    {blind ? (
+                                        <div className="se-sec-name" onClick={(e) => onTap(e, si, () => {}, tickSection)}>{title}</div>
+                                    ) : (
+                                        <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={(e) => onTap(e, si, () => setOpenSec(isOpen ? null : si), tickSection)}>
+                                            <Icon d={DOWN} size={18} />
+                                            {title}
+                                        </button>
+                                    )}
                                     <button
                                         type="button" className="se-tick-all" aria-pressed={isFull(sec.items)}
                                         onClick={tickSection}
@@ -467,18 +522,41 @@
                                     </button>
                                 </h3>
                             )}
-                            {isOpen && <ol>
-                                {sec.items.map((it, n) => (
+                            {blind ? (
+                                <div className="se-blocks">
+                                    {sec.items.map((it) => (
+                                        <QuestionBlock
+                                            key={it.index} label={labelOf(it)} name={`${whereOf(sec)}question ${labelOf(it)}`} max={questionMax(it.q)}
+                                            value={current[it.index] || 0} active={sliding === it.index}
+                                            onChange={(v) => { if (sliding !== it.index) setSliding(null); setMark(it.index, v); }} onHold={() => setSliding(it.index)}
+                                        />
+                                    ))}
+                                </div>
+                            ) : isOpen && <ol>
+                                {sec.items.map((it) => (
                                     <QuestionRow
-                                        key={it.index} q={it.q} label={runOn && sections.length > 1 ? String(it.index + 1) : it.label} where={sections.length > 1 && sec.subject ? `${sec.subject} ` : ''}
+                                        key={it.index} q={it.q} label={labelOf(it)} where={whereOf(sec)}
                                         value={current[it.index] || 0} onChange={(v) => setMark(it.index, v)}
-                                        onDone={sections.length > 1 && n === sec.items.length - 1 ? () => finishSection(si) : null}
                                     />
                                 ))}
                             </ol>}
                         </div>
                         );
                     })
+                )}
+
+                {slidingItem && (
+                    <div ref={sliderRef} className={`se-part is-${(current[sliding] || 0) >= questionMax(slidingItem.q) ? 'full' : current[sliding] ? 'part' : 'none'}`}>
+                        <span>{slidingSec.subject} <b>{labelOf(slidingItem)}</b></span>
+                        <input
+                            type="range" min="0" max={questionMax(slidingItem.q)} step="1" value={current[sliding] || 0}
+                            style={{ '--fill': `${((current[sliding] || 0) / questionMax(slidingItem.q)) * 100}%` }}
+                            aria-label={`Marks for ${whereOf(slidingSec)}question ${labelOf(slidingItem)}`}
+                            onChange={(e) => setMark(sliding, Number(e.target.value))}
+                        />
+                        <output>{fmt(current[sliding] || 0)}/{fmt(questionMax(slidingItem.q))}</output>
+                        <button type="button" className="se-icon-btn" onClick={() => setSliding(null)} aria-label="Close slider"><Icon d={CLOSE} size={18} /></button>
+                    </div>
                 )}
 
                 <footer className="se-savebar">
