@@ -1072,15 +1072,15 @@ window.Attendance = function Attendance() {
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 flexWrap: 'wrap',
-                gap: { xs: 1.5, sm: 2 },
-                p: { xs: 1.75, sm: 2.5 },
-                mb: 3,
+                gap: { xs: 0.75, sm: 2 },
+                p: { xs: 1, sm: 1.25, lg: 2.5 },
+                mb: { xs: 1, sm: 1.5, lg: 3 },
                 bgcolor: '#ffffff',
                 borderRadius: '12px',
                 border: '1px solid rgba(0,0,0,0.08)',
                 boxShadow: '0 2px 8px rgba(0,0,0,0.02)'
             }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, sm: 2 }, flexWrap: 'wrap', width: { xs: '100%', md: 'auto' }, justifyContent: { xs: 'space-between', sm: 'flex-start' } }}>
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.5, sm: 2 }, minWidth: 0 }}>
                     {/* Device Status Pill */}
                     <Box 
                         onClick={() => setScanModalOpen(true)}
@@ -1088,7 +1088,7 @@ window.Attendance = function Attendance() {
                             display: 'flex',
                             alignItems: 'center',
                             gap: 1,
-                            px: { xs: 1.25, sm: 1.5 },
+                            px: { xs: 0.9, sm: 1.5 },
                             py: 0.7,
                             borderRadius: '8px',
                             cursor: 'pointer',
@@ -1109,9 +1109,10 @@ window.Attendance = function Attendance() {
                             boxShadow: isOnline ? '0 0 8px #10b981' : '0 0 8px #3b82f6'
                         }} />
                         <Typography sx={{ fontSize: { xs: 12, sm: 13 }, fontWeight: 700, color: isOnline ? '#065f46' : '#1e40af', fontFamily: "'JetBrains Mono', monospace", overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {isOnline ? `${activeIp}:${activePort}` : 'Remote Mode (Cloud)'}
+                            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{isOnline ? `${activeIp}:${activePort}` : 'Remote Mode (Cloud)'}</Box><Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>{isOnline ? 'Online' : 'Cloud'}</Box>
                         </Typography>
                         <Chip 
+                            className="aims-wide"
                             label={isOnline ? 'Online' : 'Cloud Fallback'} 
                             size="small" 
                             sx={{ 
@@ -1131,7 +1132,7 @@ window.Attendance = function Attendance() {
                             display: 'flex',
                             alignItems: 'center',
                             gap: 0.75,
-                            px: { xs: 1.25, sm: 1.5 },
+                            px: { xs: 0.9, sm: 1.5 },
                             py: 0.7,
                             borderRadius: '8px',
                             cursor: 'pointer',
@@ -1144,20 +1145,13 @@ window.Attendance = function Attendance() {
                     >
                         <span className="material-symbols-rounded" style={{ fontSize: 16, color: '#0284c7' }}>cloud_done</span>
                         <Typography sx={{ fontSize: { xs: 12, sm: 13 }, fontWeight: 700, color: '#0369a1' }}>
-                            Firebase Cloud: {cloudStatus?.connected !== false ? 'Live' : 'Ready'}
+                            <span className="aims-wide">Firebase Cloud: </span>{cloudStatus?.connected !== false ? 'Live' : 'Ready'}
                         </Typography>
                     </Box>
                 </Box>
 
-                <Box sx={{
-                    display: { xs: 'grid', sm: 'flex' },
-                    gridTemplateColumns: { xs: '1fr 1fr', sm: 'none' },
-                    alignItems: 'stretch',
-                    gap: { xs: 1, sm: 1.25 },
-                    flexWrap: 'wrap',
-                    width: { xs: '100%', md: 'auto' },
-                }}>
-                    <Button
+                <Box className="aims-tools" sx={{ display: 'flex', alignItems: 'stretch', gap: { xs: 0.5, sm: 1.25 } }}>
+                    <Button title="Print Sheet"
                         variant="outlined"
                         size="small"
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 17 }}>print</span>}
@@ -1173,7 +1167,7 @@ window.Attendance = function Attendance() {
                     >
                         Print Sheet
                     </Button>
-                    <Button
+                    <Button title="Scan IP"
                         variant="outlined"
                         size="small"
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 17 }}>radar</span>}
@@ -1189,7 +1183,7 @@ window.Attendance = function Attendance() {
                     >
                         Scan IP
                     </Button>
-                    <Button
+                    <Button title="Pull Cloud"
                         variant="outlined"
                         size="small"
                         startIcon={pullingCloud ? <CircularProgress size={16} color="inherit" /> : <span className="material-symbols-rounded" style={{ fontSize: 17, color: '#0284c7' }}>cloud_download</span>}
@@ -1208,7 +1202,7 @@ window.Attendance = function Attendance() {
                     >
                         {pullingCloud ? 'Pulling...' : 'Pull Cloud'}
                     </Button>
-                    <Button
+                    <Button title="Sync Device"
                         variant="contained"
                         size="small"
                         startIcon={syncingDevice ? <CircularProgress size={16} color="inherit" /> : <span className="material-symbols-rounded" style={{ fontSize: 17 }}>sync</span>}
@@ -1245,7 +1239,7 @@ window.Attendance = function Attendance() {
                 >
                     <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, alignItems: { xs: 'flex-start', md: 'center' }, justifyContent: 'space-between', gap: 1.5, width: '100%' }}>
                         <Box sx={{ fontSize: { xs: 12.5, sm: 13.5 }, lineHeight: 1.45 }}>
-                            <strong>Remote Device Mode Active:</strong> Physical biometric machine ({activeIp}:{activePort}) is not reachable on this local network. Attendance data, user profiles, and daily sheets are safely loaded from <strong>Firebase Realtime Cloud Database</strong>.
+                            <strong>Remote mode:</strong> the machine ({activeIp}:{activePort}) is not reachable. Data comes from the cloud.
                         </Box>
                         <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
                             <Button 
@@ -1283,122 +1277,113 @@ window.Attendance = function Attendance() {
             )}
 
             {/* --- Navigation Tabs --- */}
-            <Paper sx={{ mb: 3, borderRadius: '10px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+            <Paper sx={{ mb: { xs: 1, sm: 3 }, borderRadius: '10px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
                 <Tabs 
+                    className="aims-tabs"
                     value={subTab} 
                     onChange={(e, val) => setSubTab(val)}
                     variant="scrollable"
                     scrollButtons="auto"
-                    allowScrollButtonsMobile
                     sx={{
                         bgcolor: '#ffffff',
                         borderBottom: '1px solid rgba(0,0,0,0.06)',
                         '& .MuiTab-root': {
-                            minHeight: { xs: 44, sm: 48 },
-                            px: { xs: 1.5, sm: 2 },
+                            minHeight: { xs: 40, sm: 48 },
+                            px: { xs: 1.25, lg: 2 },
                             textTransform: 'none',
                             fontWeight: 700,
-                            fontSize: { xs: 13, sm: 14 },
+                            fontSize: { xs: 13, lg: 14 },
                             color: '#6b6356',
                             '&.Mui-selected': { color: '#059669' }
                         },
                         '& .MuiTabs-indicator': { backgroundColor: '#059669', height: 3 }
                     }}
                 >
-                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>dashboard</span>} iconPosition="start" label="Overview" />
-                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>fact_check</span>} iconPosition="start" label="Attendance Sheet" />
-                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>format_list_bulleted</span>} iconPosition="start" label="Punch Logs" />
-                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>groups</span>} iconPosition="start" label="Enrolled Users" />
-                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>cloud_done</span>} iconPosition="start" label="Cloud Sync" />
-                    <Tab icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>backup</span>} iconPosition="start" label="Backups & Audit" />
+                    <Tab title="Overview" icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>dashboard</span>} iconPosition="start" label="Overview" />
+                    <Tab title="Attendance Sheet" icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>fact_check</span>} iconPosition="start" label="Attendance Sheet" />
+                    <Tab title="Punch Logs" icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>format_list_bulleted</span>} iconPosition="start" label="Punch Logs" />
+                    <Tab title="Enrolled Users" icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>groups</span>} iconPosition="start" label="Enrolled Users" />
+                    <Tab title="Cloud Sync" icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>cloud_done</span>} iconPosition="start" label="Cloud Sync" />
+                    <Tab title="Backups & Audit" icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>backup</span>} iconPosition="start" label="Backups & Audit" />
                 </Tabs>
             </Paper>
 
             {/* TAB 0: OVERVIEW */}
             {subTab === 0 && (
                 <Box>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: { xs: 1.25, sm: 2 }, mb: 3 }}>
-                        <Box sx={{ p: { xs: 1.75, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1, gap: 0.5 }}>
-                                <Typography sx={{ fontSize: { xs: 10.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                    Today's Punches
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(3, minmax(0, 1fr))', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: { xs: 0.75, sm: 2 }, mb: { xs: 1.25, sm: 3 } }}>
+                        <Box sx={{ p: { xs: 1, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0.25, sm: 1 }, gap: 0.5 }}>
+                                <Typography sx={{ fontSize: { xs: 9.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Today's </Box>Punches
                                 </Typography>
-                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#ecfdf5', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#059669', flexShrink: 0 }}>
+                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#ecfdf5', display: { xs: 'none', sm: 'flex' }, alignItems: 'center', justifyContent: 'center', color: '#059669', flexShrink: 0 }}>
                                     <span className="material-symbols-rounded" style={{ fontSize: 18 }}>touch_app</span>
                                 </Box>
                             </Box>
-                            <Typography sx={{ fontSize: { xs: 22, sm: 28 }, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
+                            <Typography sx={{ fontSize: { xs: 18, sm: 28 }, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
                                 {stats ? stats.today_punches.toLocaleString() : '...'}
                             </Typography>
-                            <Typography sx={{ fontSize: { xs: 11, sm: 12 }, color: 'text.secondary', mt: 0.5 }}>
+                            <Typography sx={{ display: { xs: 'none', sm: 'block' }, fontSize: { xs: 11, sm: 12 }, color: 'text.secondary', mt: 0.5 }}>
                                 Date: {stats?.today_date || todayStr}
                             </Typography>
                         </Box>
 
-                        <Box sx={{ p: { xs: 1.75, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1, gap: 0.5 }}>
-                                <Typography sx={{ fontSize: { xs: 10.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                    Present Today
+                        <Box sx={{ p: { xs: 1, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0.25, sm: 1 }, gap: 0.5 }}>
+                                <Typography sx={{ fontSize: { xs: 9.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    Present<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}> Today</Box>
                                 </Typography>
-                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#f0f9ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0284c7', flexShrink: 0 }}>
+                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#f0f9ff', display: { xs: 'none', sm: 'flex' }, alignItems: 'center', justifyContent: 'center', color: '#0284c7', flexShrink: 0 }}>
                                     <span className="material-symbols-rounded" style={{ fontSize: 18 }}>person_check</span>
                                 </Box>
                             </Box>
-                            <Typography sx={{ fontSize: { xs: 22, sm: 28 }, fontWeight: 800, color: '#0369a1', lineHeight: 1.1 }}>
+                            <Typography sx={{ fontSize: { xs: 18, sm: 28 }, fontWeight: 800, color: '#0369a1', lineHeight: 1.1 }}>
                                 {stats ? stats.today_present.toLocaleString() : '...'}
-                            </Typography>
-                            <Typography sx={{ fontSize: { xs: 11, sm: 12 }, color: 'text.secondary', mt: 0.5 }}>
-                                Active students & staff
                             </Typography>
                         </Box>
 
-                        <Box sx={{ p: { xs: 1.75, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1, gap: 0.5 }}>
-                                <Typography sx={{ fontSize: { xs: 10.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                                    Total Students
+                        <Box sx={{ p: { xs: 1, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0.25, sm: 1 }, gap: 0.5 }}>
+                                <Typography sx={{ fontSize: { xs: 9.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Total </Box>Students
                                 </Typography>
-                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#fdf4ff', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#a855f7', flexShrink: 0 }}>
+                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#fdf4ff', display: { xs: 'none', sm: 'flex' }, alignItems: 'center', justifyContent: 'center', color: '#a855f7', flexShrink: 0 }}>
                                     <span className="material-symbols-rounded" style={{ fontSize: 18 }}>badge</span>
                                 </Box>
                             </Box>
-                            <Typography sx={{ fontSize: { xs: 22, sm: 28 }, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
+                            <Typography sx={{ fontSize: { xs: 18, sm: 28 }, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
                                 {stats ? stats.total_users.toLocaleString() : '...'}
-                            </Typography>
-                            <Typography sx={{ fontSize: { xs: 11, sm: 12 }, color: 'text.secondary', mt: 0.5 }}>
-                                Active across classes
                             </Typography>
                         </Box>
 
-                        <Box sx={{ p: { xs: 1.75, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1, gap: 0.5 }}>
-                                <Typography sx={{ fontSize: { xs: 10.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        <Box sx={{ display: { xs: 'none', sm: 'block' }, p: { xs: 1.75, sm: 2.5 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0.25, sm: 1 }, gap: 0.5 }}>
+                                <Typography sx={{ fontSize: { xs: 9.5, sm: 12 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                                     Total Logs
                                 </Typography>
-                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#fffbeb', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#d97706', flexShrink: 0 }}>
+                                <Box sx={{ width: { xs: 28, sm: 34 }, height: { xs: 28, sm: 34 }, borderRadius: '8px', bgcolor: '#fffbeb', display: { xs: 'none', sm: 'flex' }, alignItems: 'center', justifyContent: 'center', color: '#d97706', flexShrink: 0 }}>
                                     <span className="material-symbols-rounded" style={{ fontSize: 18 }}>storage</span>
                                 </Box>
                             </Box>
-                            <Typography sx={{ fontSize: { xs: 22, sm: 28 }, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
+                            <Typography sx={{ fontSize: { xs: 18, sm: 28 }, fontWeight: 800, color: '#1a1714', lineHeight: 1.1 }}>
                                 {stats ? stats.total_logs.toLocaleString() : '...'}
-                            </Typography>
-                            <Typography sx={{ fontSize: { xs: 11, sm: 12 }, color: 'text.secondary', mt: 0.5 }}>
-                                SQLite local archive
                             </Typography>
                         </Box>
                     </Box>
 
                     {/* Department / Batch Attendance Grid */}
-                    <Box sx={{ p: { xs: 1.75, sm: 3 }, mb: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-                            <Typography sx={{ fontSize: { xs: 15, sm: 16 }, fontWeight: 800, color: '#1a1714' }}>
-                                Batch-wise Attendance Today
+                    <Box sx={{ p: { xs: 1.25, sm: 3 }, mb: { xs: 1.25, sm: 3 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 1, sm: 2 }, gap: 1 }}>
+                            <Typography sx={{ fontSize: { xs: 13.5, sm: 16 }, fontWeight: 800, color: '#1a1714' }}>
+                                Batch-wise<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}> Attendance Today</Box>
                             </Typography>
-                            <Button size="small" onClick={() => setSubTab(1)} sx={{ fontWeight: 700, color: '#059669' }}>
-                                View Detailed Sheet →
+                            <Button size="small" onClick={() => setSubTab(1)} title="View detailed sheet" sx={{ fontWeight: 700, color: '#059669', fontSize: { xs: 12, sm: 13 }, py: { xs: 0.25, sm: 0.5 }, px: { xs: 0.5, sm: 0.625 }, whiteSpace: 'nowrap' }}>
+                                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>View&nbsp;Detailed&nbsp;</Box>Sheet →
                             </Button>
                         </Box>
 
-                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)' }, gap: { xs: 1.25, sm: 2 } }}>
+                        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)' }, gap: { xs: 0.75, sm: 2 } }}>
                             {(departments || []).filter(d => d.department !== 'General').map(d => {
                                 const rate = d.total_users > 0 ? Math.round((d.present_today / d.total_users) * 100) : 0;
                                 return (
@@ -1406,7 +1391,7 @@ window.Attendance = function Attendance() {
                                         key={d.department}
                                         onClick={() => { setSheetDept(d.department); setSubTab(1); }}
                                         sx={{
-                                            p: 2,
+                                            p: { xs: 1, sm: 2 },
                                             borderRadius: '10px',
                                             bgcolor: '#faf9f6',
                                             border: '1px solid rgba(0,0,0,0.06)',
@@ -1415,8 +1400,8 @@ window.Attendance = function Attendance() {
                                             '&:hover': { bgcolor: '#ffffff', borderColor: '#059669', transform: 'translateY(-2px)' }
                                         }}
                                     >
-                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                                            <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714' }}>
+                                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0, sm: 1 } }}>
+                                            <Typography sx={{ fontSize: { xs: 13.5, sm: 15 }, fontWeight: 800, color: '#1a1714' }}>
                                                 {d.department}
                                             </Typography>
                                             <Chip 
@@ -1431,14 +1416,14 @@ window.Attendance = function Attendance() {
                                                 }} 
                                             />
                                         </Box>
-                                        <Typography sx={{ fontSize: 20, fontWeight: 800, color: '#059669' }}>
+                                        <Typography sx={{ fontSize: { xs: 16, sm: 20 }, fontWeight: 800, color: '#059669' }}>
                                             {d.present_today} <span style={{ fontSize: 13, fontWeight: 500, color: '#6b6356' }}>/ {d.total_users}</span>
                                         </Typography>
                                         <LinearProgress 
                                             variant="determinate" 
                                             value={rate} 
                                             sx={{ 
-                                                mt: 1, 
+                                                mt: { xs: 0.25, sm: 1 }, 
                                                 height: 4, 
                                                 borderRadius: 2,
                                                 bgcolor: 'rgba(0,0,0,0.06)',
@@ -1452,21 +1437,21 @@ window.Attendance = function Attendance() {
                     </Box>
 
                     {/* Live Stream & Quick Actions Two-Column Layout */}
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' }, gap: 3 }}>
-                        <Box sx={{ p: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '2fr 1fr' }, gap: { xs: 1.25, sm: 3 } }}>
+                        <Box sx={{ p: { xs: 1.25, sm: 3 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 1, sm: 2 } }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                     <span className="material-symbols-rounded" style={{ fontSize: 20, color: '#059669' }}>schedule</span>
-                                    <Typography sx={{ fontSize: 16, fontWeight: 800, color: '#1a1714' }}>
+                                    <Typography sx={{ fontSize: { xs: 13.5, sm: 16 }, fontWeight: 800, color: '#1a1714' }}>
                                         Live Punch Feed
                                     </Typography>
                                 </Box>
                                 <Button size="small" onClick={() => setSubTab(2)} sx={{ fontWeight: 700 }}>
-                                    View All Logs ({stats?.total_logs || 0}) →
+                                    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>View&nbsp;All&nbsp;</Box>Logs<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>&nbsp;({stats?.total_logs || 0})</Box>&nbsp;→
                                 </Button>
                             </Box>
 
-                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                            <Box sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 0.5, sm: 1.25 } }}>
                                 {(!stats?.recent_punches || stats.recent_punches.length === 0) ? (
                                     <Typography sx={{ py: 3, textAlign: 'center', color: 'text.secondary', fontSize: 13 }}>
                                         No punch logs recorded for today yet.
@@ -1479,7 +1464,7 @@ window.Attendance = function Attendance() {
                                                 display: 'flex',
                                                 alignItems: 'center',
                                                 justifyContent: 'space-between',
-                                                p: 1.5,
+                                                p: { xs: 0.75, sm: 1.5 },
                                                 borderRadius: '8px',
                                                 bgcolor: '#faf9f6',
                                                 border: '1px solid rgba(0,0,0,0.05)'
@@ -1487,8 +1472,8 @@ window.Attendance = function Attendance() {
                                         >
                                             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                                                 <Box sx={{
-                                                    width: 36,
-                                                    height: 36,
+                                                    width: { xs: 28, sm: 36 },
+                                                    height: { xs: 28, sm: 36 },
                                                     borderRadius: '50%',
                                                     bgcolor: '#e0f2fe',
                                                     color: '#0369a1',
@@ -1501,7 +1486,7 @@ window.Attendance = function Attendance() {
                                                     {(p.user_name || 'U').charAt(0).toUpperCase()}
                                                 </Box>
                                                 <Box>
-                                                    <Typography sx={{ fontSize: 14, fontWeight: 700, color: '#1a1714' }}>
+                                                    <Typography sx={{ fontSize: { xs: 12.5, sm: 14 }, fontWeight: 700, color: '#1a1714' }}>
                                                         {p.user_name || `Enroll #${p.enroll_number}`}
                                                     </Typography>
                                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mt: 0.2 }}>
@@ -1621,7 +1606,7 @@ window.Attendance = function Attendance() {
                         flexWrap: 'wrap',
                         gap: 1.5
                     }}>
-                        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, alignItems: 'stretch', gap: 1, width: { xs: '100%', md: 'auto' } }}>
+                        <Box sx={{ display: 'flex', alignItems: 'stretch', gap: 1 }}>
                             <Button
                                 variant={sheetViewMode === 'sheet' ? 'contained' : 'outlined'}
                                 size="small"
@@ -1637,7 +1622,7 @@ window.Attendance = function Attendance() {
                                     '&:hover': { bgcolor: sheetViewMode === 'sheet' ? '#047857' : 'rgba(0,0,0,0.04)' }
                                 }}
                             >
-                                Standard Attendance Sheet
+                                <span className="aims-wide">Standard&nbsp;Attendance&nbsp;</span>Sheet
                             </Button>
                             <Button
                                 variant={sheetViewMode === 'exam_absent' ? 'contained' : 'outlined'}
@@ -1654,7 +1639,7 @@ window.Attendance = function Attendance() {
                                     '&:hover': { bgcolor: sheetViewMode === 'exam_absent' ? '#b45309' : 'rgba(0,0,0,0.04)' }
                                 }}
                             >
-                                Exam Absence List
+                                Exam Absence<span className="aims-wide">&nbsp;List</span>
                                 {examAbsenceData && examAbsenceData.total_exam_absent > 0 && (
                                     <Chip 
                                         label={examAbsenceData.total_exam_absent} 
@@ -1671,9 +1656,6 @@ window.Attendance = function Attendance() {
                                 )}
                             </Button>
                         </Box>
-                        <Typography sx={{ fontSize: 12, color: 'text.secondary', fontWeight: 600 }}>
-                            {sheetViewMode === 'exam_absent' ? 'Cross-verifying biometric check-ins with exam score entries' : 'Daily biometric presence records'}
-                        </Typography>
                     </Box>
 
                     {/* Filter Controls Bar */}
@@ -1752,7 +1734,7 @@ window.Attendance = function Attendance() {
                             )}
                         </Box>
 
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', width: { xs: '100%', lg: 'auto' } }}>
+                        <Box className="aims-tools" sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', width: { xs: '100%', lg: 'auto' } }}>
                             {sheetViewMode === 'sheet' ? (
                                 <>
                                     <Chip 
@@ -1773,7 +1755,7 @@ window.Attendance = function Attendance() {
                                         color={sheetStatusFilter === 'Absent' ? 'error' : 'default'} 
                                         onClick={() => setSheetStatusFilter('Absent')} 
                                     />
-                                    <Button
+                                    <Button title="Copy as Text"
                                         variant="outlined"
                                         size="small"
                                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18, color: '#0284c7' }}>content_copy</span>}
@@ -1793,7 +1775,7 @@ window.Attendance = function Attendance() {
                                     >
                                         Copy as Text
                                     </Button>
-                                    <Button
+                                    <Button title="Print Sheet"
                                         variant="contained"
                                         size="small"
                                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
@@ -1805,7 +1787,7 @@ window.Attendance = function Attendance() {
                                 </>
                             ) : (
                                 <>
-                                    <Button
+                                    <Button title="Refresh"
                                         variant="outlined"
                                         size="small"
                                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>refresh</span>}
@@ -1814,7 +1796,7 @@ window.Attendance = function Attendance() {
                                     >
                                         Refresh
                                     </Button>
-                                    <Button
+                                    <Button title="Print Exam Absence List"
                                         variant="contained"
                                         size="small"
                                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
@@ -1893,9 +1875,6 @@ window.Attendance = function Attendance() {
                                                 Class-wise Attendance & Copy as Text
                                             </Typography>
                                         </Box>
-                                        <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-                                            Click <strong>All / Present / Absent</strong> to copy numbered names (e.g. <code>1. IHJAS AHAMMED</code>)
-                                        </Typography>
                                     </Box>
 
                                     <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 2 }}>
@@ -2349,8 +2328,8 @@ window.Attendance = function Attendance() {
                             </Button>
                         </Box>
 
-                        <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', width: { xs: '100%', lg: 'auto' } }}>
-                            <Button 
+                        <Box className="aims-tools" sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
+                            <Button title="Export CSV" 
                                 variant="outlined" 
                                 size="small"
                                 startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>download</span>}
@@ -2359,7 +2338,7 @@ window.Attendance = function Attendance() {
                             >
                                 Export CSV
                             </Button>
-                            <Button 
+                            <Button title="Export JSON" 
                                 variant="outlined" 
                                 size="small"
                                 startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>data_object</span>}
@@ -2605,9 +2584,6 @@ window.Attendance = function Attendance() {
                                 <Typography sx={{ fontSize: 17, fontWeight: 800, color: '#1a1714' }}>
                                     Firebase Realtime Cloud Database Engine
                                 </Typography>
-                                <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
-                                    Live bi-directional synchronization between local attendance devices and cloud database
-                                </Typography>
                             </Box>
                         </Box>
 
@@ -2653,12 +2629,6 @@ window.Attendance = function Attendance() {
                                         Pull from Cloud (Remote Mode & Recovery)
                                     </Typography>
                                 </Box>
-                                <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 2 }}>
-                                    Downloads student/staff profiles, today's punches, and monthly logs from Firebase Realtime Database into your local attendance database.
-                                </Typography>
-                                <Alert severity="info" sx={{ mb: 2.5, fontSize: 12, borderRadius: '8px', bgcolor: '#eff6ff', color: '#1e40af' }}>
-                                    <strong>Anti-Corruption Guarantee:</strong> Pulling from Cloud is completely non-destructive and safely merges records without duplicates.
-                                </Alert>
                             </Box>
 
                             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -2692,12 +2662,6 @@ window.Attendance = function Attendance() {
                                         Push to Cloud (Host Machine Upload)
                                     </Typography>
                                 </Box>
-                                <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 2 }}>
-                                    Pushes punches and user rosters from the local database connected to the biometric machine up to Firebase Realtime Database.
-                                </Typography>
-                                <Alert severity="success" sx={{ mb: 2.5, fontSize: 12, borderRadius: '8px', bgcolor: '#f0fdf4', color: '#166534' }}>
-                                    <strong>Write Safeguards Active:</strong> Empty or corrupted local databases are automatically blocked from overwriting live cloud data.
-                                </Alert>
                             </Box>
 
                             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
@@ -2854,9 +2818,6 @@ window.Attendance = function Attendance() {
                     Biometric Network Auto-Discovery
                 </DialogTitle>
                 <DialogContent>
-                    <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 2 }}>
-                        Scans all local subnets (192.168.1.x, 192.168.0.x) on port 4370 to discover the biometric machine automatically.
-                    </Typography>
 
                     {scanningNetwork && (
                         <Box sx={{ my: 3, textAlign: 'center' }}>
@@ -3493,10 +3454,7 @@ window.Attendance = function Attendance() {
                         </Box>
                     </Box>
                 </DialogContent>
-                <DialogActions sx={{ px: 3, pb: 2.5, justifyContent: 'space-between' }}>
-                    <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>
-                        Copies directly to clipboard ready for WhatsApp / Telegram.
-                    </Typography>
+                <DialogActions sx={{ px: 3, pb: 2.5 }}>
                     <Box sx={{ display: 'flex', gap: 1 }}>
                         <Button onClick={() => setCopyModalOpen(false)}>Close</Button>
                         <Button 

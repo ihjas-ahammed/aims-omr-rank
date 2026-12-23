@@ -84,8 +84,9 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Phone and half screen (below 1200 px) for the dashboard (ScoreViewer). Same rules as in AUTO TEXT/main/static/js/loader.js:
+/* Phone and half screen (below 1200 px) for the dashboard (ScoreViewer) and /atd (Attendance). Same rules as in AUTO TEXT/main/static/js/loader.js:
    .aims-tools: buttons with an icon show only the icon (.aims-keep keeps the words, .aims-n is a count that stays)
+   .aims-tabs: only the open tab shows its name (phone)
    .aims-wide / .aims-compact: shown only above / below 1200 px */
 .aims-compact { display: none !important; }
 .aims-n { margin-left: 5px; }
@@ -96,4 +97,10 @@
   .aims-tools .MuiButton-root:not(.aims-keep) > .MuiButton-startIcon { margin: 0; }
   .aims-tools .MuiButton-startIcon > span { font-size: 18px !important; }
   .aims-tools .aims-n { font-size: 12px; }
+}
+@media (max-width: 599.95px) {
+  .aims-tabs .MuiTab-root { min-width: 44px; }
+  .aims-tabs .MuiTabs-scrollButtons { display: none; }
+  .aims-tabs .MuiTab-root:not(.Mui-selected) { font-size: 0; }
+  .aims-tabs .MuiTab-root:not(.Mui-selected) > .MuiTab-iconWrapper { margin: 0; }
 }
