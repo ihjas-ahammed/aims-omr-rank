@@ -165,8 +165,8 @@ window.AutoSendSwitch = function AutoSendSwitch({ onSent }) {
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }} title={failed.map(i => `${i.name}: ${i.note}`).join('\n') || 'Sends the scorecard when a mark is added on a phone or in the web app'}>
             <FormControlLabel
                 control={<Checkbox checked={state.on} onChange={e => toggle(e.target.checked)} size="small" sx={{ p: 0.5 }} />}
-                label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>Auto send from other devices</Typography>}
-                sx={{ mr: 0, userSelect: 'none' }}
+                label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }} title="Auto send from other devices"><span className="aims-wide">Auto send from other devices</span><span className="aims-compact material-symbols-rounded" style={{ fontSize: 18 }}>forward_to_inbox</span></Typography>}
+                sx={{ ml: { xs: -0.5, lg: -1.375 }, mr: 0, userSelect: 'none' }}
             />
             {noNumber.length > 0 && (
                 <Button size="small" variant="outlined" color="error" onClick={() => window.api.askNumbers(noNumber).then(onSent)} title={noNumber.map(i => i.name).join('\n')}
@@ -2939,7 +2939,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     };
 
     const tierBtnSx = (active, color) => ({
-        textTransform: 'none', fontSize: 12, fontWeight: 700, py: 0.4, px: 1.5, minWidth: 0,
+        textTransform: 'none', fontSize: 12, fontWeight: 700, py: 0.4, px: { xs: 0.9, lg: 1.5 }, minWidth: 0,
         borderRadius: '6px',
         bgcolor: active ? `${color}1a` : 'transparent',
         color: active ? color : 'text.secondary',
@@ -4373,7 +4373,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             )}
 
             <window.SettingsGroup>
-                <Box sx={{ p: 2, display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 2, alignItems: { xs: 'stretch', md: 'center' } }}>
+                <Box sx={{ p: { xs: 1.25, lg: 2 }, display: 'flex', gap: { xs: 1, lg: 2 }, alignItems: 'center', '& > *': { minWidth: 0 } }}>
                     <Box sx={{ flex: 1 }}>
                         <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em', mb: 0.75 }}>
                             Class ({selectedClasses.length} Selected)
@@ -4430,7 +4430,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     </Box>
                 </Box>
 
-                <Box sx={{ px: 2, pb: 1.5, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Box className={selectedFiles.length ? 'aims-wide' : ''} sx={{ px: 2, pb: 1.5, display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                     <Typography sx={{ fontSize: 11.5, color: 'text.secondary', fontWeight: 600 }}>
                         Active Files ({selectedFiles.length}):
                     </Typography>
@@ -4446,16 +4446,18 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             </window.SettingsGroup>
 
             {/* Quick Action Management Bar */}
-            <Box sx={{ display: 'flex', gap: 1.25, flexWrap: 'wrap', mb: 3.5, pb: 2.5, borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
-                <Button 
+            <Box className="aims-tools" sx={{ display: 'flex', gap: { xs: 0.75, lg: 1.25 }, flexWrap: 'wrap', mb: { xs: 1.5, lg: 3.5 }, pb: { xs: 1.5, lg: 2.5 }, borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
+                <Button title="Create Class"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>domain_add</span>} 
                     size="small" 
                     variant="outlined" 
                     onClick={() => { setNewClassName(''); setCreateClassOpen(true); }}
                     sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '6px', fontSize: 12.5 }}
                 >
-                    + Create Class
+                    Create Class
                 </Button>
-                <Button 
+                <Button title="Add Student"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>person_add</span>} 
                     size="small" 
                     variant="outlined" 
                     disabled={selectedFiles.length === 0}
@@ -4467,9 +4469,10 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     }}
                     sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '6px', fontSize: 12.5 }}
                 >
-                    + Add Student
+                    Add Student
                 </Button>
-                <Button 
+                <Button title="Add Exam"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>post_add</span>} 
                     size="small" 
                     variant="outlined" 
                     disabled={selectedFiles.length === 0}
@@ -4484,9 +4487,9 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     }}
                     sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '6px', fontSize: 12.5 }}
                 >
-                    + Add Exam
+                    Add Exam
                 </Button>
-                <Button 
+                <Button title="Improvement Subjects" 
                     size="small" 
                     variant="outlined" 
                     onClick={handleOpenManageImp}
@@ -4503,7 +4506,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 >
                     Improvement Subjects
                 </Button>
-                <Button 
+                <Button title="Export Contacts (VCF)" 
                     size="small" 
                     variant="outlined" 
                     onClick={handleOpenExportVcf}
@@ -4520,7 +4523,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 >
                     Export Contacts (VCF)
                 </Button>
-                <Button 
+                <Button title="Hidden Students" 
                     size="small" 
                     variant="outlined" 
                     onClick={async () => {
@@ -4538,7 +4541,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 </Button>
             </Box>
 
-            <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
+            <Box className="aims-tools" sx={{ display: 'flex', gap: { xs: 0.75, lg: 1.5 }, alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
                 <TextField
                     placeholder="Search name or phone…"
                     size="small"
@@ -4678,7 +4681,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     })}
                 </Select>
                 {effectiveExamHeader && (
-                    <Button
+                    <Button title="Edit Exam Info"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>edit</span>}
                         size="small"
                         variant="outlined"
                         onClick={async () => {
@@ -4789,8 +4793,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             sx={{ color: '#2563c4', '&.Mui-checked': { color: '#2563c4' }, p: 0.5 }}
                         />
                     }
-                    label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>Enter sends scorecard</Typography>}
-                    sx={{ mr: { xs: 0, sm: 1 }, userSelect: 'none' }}
+                    label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }} title="Enter sends scorecard"><span className="aims-wide">Enter sends scorecard</span><span className="aims-compact material-symbols-rounded" style={{ fontSize: 18 }}>keyboard_return</span></Typography>}
+                    sx={{ ml: { xs: -0.5, lg: -1.375 }, mr: { xs: 0, lg: 1 }, userSelect: 'none' }}
                 />
                 {window.api.getAutoSend && <window.AutoSendSwitch onSent={() => refreshSentStatusRef.current()} />}
                 <Button
@@ -4805,6 +4809,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 </Button>
                 <Button
                     size="small"
+                    title={adaptivePlusMode ? 'Adaptive+' : 'Adaptive Mode'}
                     variant={adaptiveMode ? "contained" : "outlined"}
                     onClick={() => setAdaptiveMode(prev => {
                         const next = !prev;
@@ -4814,7 +4819,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     })}
                     startIcon={
                         <span className="material-symbols-rounded" style={{ fontSize: 18, color: adaptiveMode ? '#fff' : '#f59e0b' }}>
-                            {adaptivePlusMode ? 'bolt' : 'speed'}
+                            {adaptivePlusMode ? 'bolt' : 'keyboard'}
                         </span>
                     }
                     sx={{
@@ -4863,7 +4868,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 >
                     Show Speed {showSpeed ? 'ON' : 'OFF'}
                 </Button>
-                <Button
+                <Button title="Exam Report"
                     size="small"
                     variant="contained"
                     onClick={() => {
@@ -4895,7 +4900,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     Exam Report
                 </Button>
                 <window.ReportZipButton files={selectedFiles} filesData={filesData} />
-                <Button
+                <Button title="Special Report"
                     size="small"
                     variant="contained"
                     onClick={() => {
@@ -4914,7 +4919,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 >
                     Special Report
                 </Button>
-                <Button
+                <Button title="Print Retests"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
                     size="small"
                     variant="contained"
                     onClick={printRetests}
@@ -4926,9 +4932,10 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         '&.Mui-disabled': { bgcolor: 'rgba(220,38,38,0.3)', color: '#fff' },
                     }}
                 >
-                    Print Retests ({counts.retest})
+                    Print Retests <span className="aims-n">{counts.retest}</span>
                 </Button>
-                <Button
+                <Button title="Print Missing"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>person_off</span>}
                     size="small"
                     variant="contained"
                     onClick={printMissing}
@@ -4979,7 +4986,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         transition: 'all 0.15s ease'
                     }}
                 >
-                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                    <Box className="aims-tools" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
                         <Box
                             onClick={handleSelectAll}
                             sx={{
@@ -5001,7 +5008,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             </Typography>
                         </Box>
 
-                        <Button
+                        <Button title="Select Unsent"
+                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 17 }}>mark_email_unread</span>}
                             size="small"
                             variant="outlined"
                             onClick={handleSelectAllUnsent}
@@ -5017,7 +5025,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 '&:hover': { borderColor: '#ca8a04', bgcolor: 'rgba(234,179,8,0.12)' }
                             }}
                         >
-                            Select Unsent ({counts.unsent})
+                            Select Unsent <span className="aims-n">{counts.unsent}</span>
                         </Button>
 
                         {selectedKeys.size > 0 && (
@@ -5353,7 +5361,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             <Dialog open={addExamOpen} onClose={() => setAddExamOpen(false)} fullWidth maxWidth="sm" PaperProps={{ sx: { borderRadius: '12px' } }}>
                 <DialogTitle sx={{ fontWeight: 800, fontSize: 16, pb: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>
                     <span>Add New Exam Column</span>
-                    <Chip label="Answer Key JSON Required · No PDF Stored" size="small" sx={{ fontSize: 10.5, fontWeight: 700, bgcolor: 'rgba(124,58,237,0.1)', color: '#7c3aed' }} />
                 </DialogTitle>
                 <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1.5 }}>
                     <window.AnswerKeyJsonSection
@@ -5423,9 +5430,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 </Typography>
                                 <Chip label={`Total Max: ${examMaxScore}`} size="small" sx={{ height: 22, fontSize: 11, fontWeight: 800, bgcolor: '#4f46e5', color: '#fff' }} />
                             </Box>
-                            <Typography sx={{ fontSize: 10.5, color: 'text.secondary', mb: 0.5 }}>
-                                Student's max score will be dynamically calculated based on their registered subjects in the improvement attendance register.
-                            </Typography>
                             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                                 {CANONICAL_IMP_SUBJECTS.map(subj => {
                                     const isChecked = selectedImpSubjects.includes(subj.name);
@@ -5546,9 +5550,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 </Typography>
                                 <Chip label={`Total Max: ${editExamMaxScore}`} size="small" sx={{ height: 22, fontSize: 11, fontWeight: 800, bgcolor: '#4f46e5', color: '#fff' }} />
                             </Box>
-                            <Typography sx={{ fontSize: 10.5, color: 'text.secondary', mb: 0.5 }}>
-                                Student's max score will be dynamically calculated based on their registered subjects in the improvement attendance register.
-                            </Typography>
                             <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                                 {CANONICAL_IMP_SUBJECTS.map(subj => {
                                     const isChecked = editSelectedImpSubjects.includes(subj.name);
@@ -5896,9 +5897,6 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             <Typography sx={{ fontSize: 16, fontWeight: 800, color: 'text.primary' }}>
                                 Manage Student Improvement Subjects
                             </Typography>
-                            <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
-                                Configure which subjects each student is registered to take during Improvement Exams
-                            </Typography>
                         </Box>
                     </Box>
                     <Button size="small" onClick={() => setManageImpOpen(false)} sx={{ minWidth: 0, color: 'text.secondary' }}>
@@ -5916,7 +5914,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             </Typography>
                             {unregisteredClassStudents.length > 0 && (
                                 <Chip 
-                                    label={`${unregisteredClassStudents.length} Students in class not yet in improvement list`} 
+                                    label={`${unregisteredClassStudents.length} not in the list`} 
                                     size="small" 
                                     sx={{ height: 20, fontSize: 10, fontWeight: 700, bgcolor: '#fef2f2', color: '#dc2626', border: '1px solid rgba(220,38,38,0.2)' }} 
                                 />

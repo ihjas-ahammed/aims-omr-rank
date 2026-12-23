@@ -160,7 +160,7 @@ function ExamReport({
             }}
         >
             {/* Modal Header & Toolbar (No-Print in PDF) */}
-            <DialogTitle className="no-print" sx={{ p: 2.5, pb: 2, bgcolor: '#ffffff', borderBottom: '1px solid rgba(0,0,0,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2 }}>
+            <DialogTitle className="no-print" sx={{ p: { xs: 1.5, lg: 2.5 }, pb: { xs: 1.25, lg: 2 }, bgcolor: '#ffffff', borderBottom: '1px solid rgba(0,0,0,0.08)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: { xs: 1, lg: 2 } }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                     <Box sx={{ width: 46, height: 46, borderRadius: '12px', bgcolor: 'rgba(99, 102, 241, 0.1)', color: '#4f46e5', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                         <span className="material-symbols-rounded" style={{ fontSize: 26 }}>assessment</span>
@@ -197,8 +197,8 @@ function ExamReport({
                 </Box>
 
                 {/* Controls: Exam Selector, Export HTML & Print Button */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-                    <FormControl size="small" sx={{ minWidth: 260 }}>
+                <Box className="aims-tools" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 0.75, lg: 1.5 }, minWidth: 0, maxWidth: '100%' }}>
+                    <FormControl size="small" sx={{ minWidth: { xs: 0, sm: 260 }, flex: '0 1 auto' }}>
                         <Select
                             value={currentDay ? currentDay.dayKey : ''}
                             onChange={e => setSelectedDayKey(e.target.value)}
@@ -218,7 +218,7 @@ function ExamReport({
                         </Select>
                     </FormControl>
 
-                    <Button
+                    <Button title="Export HTML"
                         variant="outlined"
                         onClick={handleDownloadHTML}
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>download</span>}
@@ -237,7 +237,7 @@ function ExamReport({
                         Export HTML
                     </Button>
 
-                    <Button
+                    <Button title="Print Report Cards"
                         variant="contained"
                         onClick={handlePrint}
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}

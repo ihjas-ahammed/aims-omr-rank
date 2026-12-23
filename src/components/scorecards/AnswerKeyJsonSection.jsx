@@ -133,9 +133,6 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
                     <Typography sx={{ fontSize: 11.5, fontWeight: 800, color: '#6d28d9', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                         Valuation Scheme & Answer Key JSON {required ? '*' : '(Optional)'}
                     </Typography>
-                    <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
-                        Generate directly with Gemini AI from a PDF (not stored) OR copy prompt & paste JSON below.
-                    </Typography>
                 </Box>
                 <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
                     <Button
@@ -173,7 +170,6 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
                     label={
                         <Box>
                             <Typography sx={{ fontSize: 13, fontWeight: 700 }}>Question-wise valuation</Typography>
-                            <Typography sx={{ fontSize: 11.5, color: 'text.secondary' }}>Phone entry saves the marks of every question.</Typography>
                         </Box>
                     }
                 />

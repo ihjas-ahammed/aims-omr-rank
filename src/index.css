@@ -83,3 +83,17 @@
   -webkit-font-feature-settings: 'liga';
   -webkit-font-smoothing: antialiased;
 }
+
+/* Phone and half screen (below 1200 px) for the dashboard (ScoreViewer). Same rules as in AUTO TEXT/main/static/js/loader.js:
+   .aims-tools: buttons with an icon show only the icon (.aims-keep keeps the words, .aims-n is a count that stays)
+   .aims-wide / .aims-compact: shown only above / below 1200 px */
+.aims-compact { display: none !important; }
+.aims-n { margin-left: 5px; }
+@media (max-width: 1199.95px) {
+  .aims-wide { display: none !important; }
+  .aims-compact { display: inline-block !important; vertical-align: middle; }
+  .aims-tools .MuiButton-root:not(.aims-keep):has(> .MuiButton-startIcon) { font-size: 0; min-width: 34px; min-height: 32px; padding: 0 8px; }
+  .aims-tools .MuiButton-root:not(.aims-keep) > .MuiButton-startIcon { margin: 0; }
+  .aims-tools .MuiButton-startIcon > span { font-size: 18px !important; }
+  .aims-tools .aims-n { font-size: 12px; }
+}

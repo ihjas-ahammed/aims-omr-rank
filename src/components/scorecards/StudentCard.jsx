@@ -746,9 +746,6 @@ window.StudentCard = function StudentCard({ headers, row, rowIndex, filename, at
                                                     <strong style={{ color: '#0f172a' }}>{attMatch.db_name} (Roll #{attMatch.enroll_number || '—'})</strong>
                                                 </Box>
                                             </Box>
-                                            <Typography sx={{ fontSize: 11, color: '#78350f', mb: 1 }}>
-                                                Choose which name to sync. Scores, contacts, and biometric data are 100% preserved:
-                                            </Typography>
                                             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
                                                 <Button
                                                     size="small"
@@ -1213,9 +1210,6 @@ window.StudentCard = function StudentCard({ headers, row, rowIndex, filename, at
                 <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', pb: 1 }}>
                     <Box>
                         <Typography sx={{ fontWeight: 800, fontSize: 16 }}>Link Student to Smart DB</Typography>
-                        <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>
-                            Select the biometric user record from batch {baseClass}
-                        </Typography>
                     </Box>
                     <IconButton size="small" onClick={() => setLinkDialogOpen(false)}>✕</IconButton>
                 </DialogTitle>
