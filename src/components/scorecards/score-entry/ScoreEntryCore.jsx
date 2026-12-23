@@ -198,11 +198,32 @@
     }
 
     // ---------- one question ----------
+    // The whole question, answer and valuation scheme of the answer key.
+    function QuestionDetails({ q }) {
+        const scheme = q.valuation_scheme;
+        return (
+            <div className="se-q-more">
+                {q.question && <p><MathText text={q.question} /></p>}
+                {q.answer && <p className="se-full-answer"><MathText text={q.answer} /></p>}
+                {Array.isArray(q.options) && q.options.length > 0 && (
+                    <ul>{q.options.map((o, i) => <li key={i}><MathText text={o} /></li>)}</ul>
+                )}
+                {Array.isArray(scheme) && scheme.length > 0 && (
+                    <ul className="se-scheme">
+                        {scheme.map((s, i) => (
+                            <li key={i}><MathText text={typeof s === 'string' ? s : (s.step || s.point || 'Step')} />{s.marks !== undefined && <b>{s.marks}</b>}</li>
+                        ))}
+                    </ul>
+                )}
+                {typeof scheme === 'string' && scheme.trim() && <p><MathText text={scheme} /></p>}
+            </div>
+        );
+    }
+
     function QuestionRow({ q, label, where, value, onChange }) {
         const [open, setOpen] = useState(false);
         const max = questionMax(q);
         const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
-        const scheme = q.valuation_scheme;
         const tick = () => onChange(state === 'full' ? 0 : max);
         const onTap = useTaps();
         const tapRow = (e) => {
@@ -235,30 +256,17 @@
                     </button>
                 </div>
                 {open && (
-                    <div className="se-q-more">
-                        {q.question && <p><MathText text={q.question} /></p>}
-                        {q.answer && <p className="se-full-answer"><MathText text={q.answer} /></p>}
-                        {Array.isArray(q.options) && q.options.length > 0 && (
-                            <ul>{q.options.map((o, i) => <li key={i}><MathText text={o} /></li>)}</ul>
-                        )}
-                        {Array.isArray(scheme) && scheme.length > 0 && (
-                            <ul className="se-scheme">
-                                {scheme.map((s, i) => (
-                                    <li key={i}><MathText text={typeof s === 'string' ? s : (s.step || s.point || 'Step')} />{s.marks !== undefined && <b>{s.marks}</b>}</li>
-                                ))}
-                            </ul>
-                        )}
-                        {typeof scheme === 'string' && scheme.trim() && <p><MathText text={scheme} /></p>}
-                    </div>
+                    <QuestionDetails q={q} />
                 )}
             </li>
         );
     }
 
     // ---------- blind mode: only the question numbers ----------
-    // Tap: full marks, or none again. Hold (or right click): the slider opens, and sliding on without
+    // Tap: full marks, or none again. Double tap: the answer, and the marks stay as they were. Hold (or right click): the slider opens, and sliding on without
     // letting go already sets the marks.
-    function QuestionBlock({ label, name, max, value, active, onChange, onHold }) {
+    function QuestionBlock({ label, name, max, value, active, onChange, onHold, onDouble }) {
+        const tapped = useRef(0);                   // when: the first tap counts at once, a second one takes it back
         const press = useRef(null);                 // { x, from, timer, held }
         useEffect(() => () => clearTimeout(press.current && press.current.timer), []);
         const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
@@ -291,10 +299,14 @@
             if (next !== value) onChange(next);
         };
         const up = () => { if (press.current) { clearTimeout(press.current.timer); press.current.down = false; } };
-        const click = () => {
+        const click = (e) => {
             const held = press.current && press.current.held;
             press.current = null;
-            if (!held) onChange(state === 'full' ? 0 : max);
+            if (held) return;
+            const second = e.detail !== 0 && e.timeStamp - tapped.current < 300;
+            tapped.current = second || e.detail === 0 ? 0 : e.timeStamp;
+            if (second) onDouble();
+            else onChange(state === 'full' ? 0 : max, true);
         };
         return (
             <button
@@ -364,6 +376,21 @@
         );
     }
 
+    function AnswerSheet({ title, q, onClose }) {
+        return (
+            <div className="se-sheet-back is-answer" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+                <div className="se-sheet" role="alertdialog" aria-modal="true" aria-label={`Answer of ${title}`}>
+                    <h2>{title}<small>{fmt(questionMax(q))} {questionMax(q) === 1 ? 'mark' : 'marks'}</small></h2>
+                    <div className="se-sheet-text">
+                        <QuestionDetails q={q} />
+                        {!q.answer && <p>There is no answer in the key.</p>}
+                    </div>
+                    <button type="button" className="is-main" autoFocus onClick={onClose}>Close</button>
+                </div>
+            </div>
+        );
+    }
+
     function StudentCard({ student, exam, sets, keyState, questionWise, record, defaultSet, onRecord, onSave, onSkip, onClose, onTouch }) {
         // A stored breakdown is only trusted if it was never saved, or still matches the saved score.
         const usable = record && (record.saved === null || sameScore(record.saved, student.score));
@@ -374,6 +401,9 @@
         const [confirmZero, setConfirmZero] = useState(false);
         const [blind, setBlind] = useState(() => readLs(LS.blind, false));
         const [sliding, setSliding] = useState(null);       // blind mode: the question with the slider
+        const [answer, setAnswer] = useState(null);         // blind mode: { item, title } of the answer on top
+        const recordRef = useRef(record);
+        const beforeTap = useRef(null);
         // Sections start closed and one is open at a time. The open one scrolls to the top.
         const [openSec, setOpenSec] = useState(null);
         const openRef = useRef(null);
@@ -411,8 +441,15 @@
             if (next.manual !== undefined) setManual(next.manual);
             setDirty(true);
             setConfirmZero(false);
+            recordRef.current = rec;
             onRecord(rec);
             onTouch();
+        };
+        // Everything as before the first tap, so looking at an answer never leaves a change to save.
+        const openAnswer = (item, title) => {
+            const was = beforeTap.current;
+            if (was) { setMarks(was.marks); setDirty(was.dirty); recordRef.current = was.record; onRecord(was.record); }
+            setAnswer({ item, title });
         };
         const setMark = (i, v) => commit({ marks: { ...marks, [setKey]: { ...current, [i]: v } } });
         // Full marks for a whole subject. A second tap brings back the marks from before.
@@ -506,7 +543,7 @@
                             {(sections.length > 1 || (blind && sec.subject)) && (
                                 <h3>
                                     {blind ? (
-                                        <div className="se-sec-name" onClick={(e) => onTap(e, si, () => {}, tickSection)}>{title}</div>
+                                        <button type="button" className="se-sec-name" onClick={tickSection}>{title}</button>
                                     ) : (
                                         <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={(e) => onTap(e, si, () => setOpenSec(isOpen ? null : si), tickSection)}>
                                             <Icon d={DOWN} size={18} />
@@ -528,7 +565,12 @@
                                         <QuestionBlock
                                             key={it.index} label={labelOf(it)} name={`${whereOf(sec)}question ${labelOf(it)}`} max={questionMax(it.q)}
                                             value={current[it.index] || 0} active={sliding === it.index}
-                                            onChange={(v) => { if (sliding !== it.index) setSliding(null); setMark(it.index, v); }} onHold={() => setSliding(it.index)}
+                                            onChange={(v, isTap) => {
+                                                if (isTap) beforeTap.current = { marks, dirty, record: recordRef.current };
+                                                if (sliding !== it.index) setSliding(null);
+                                                setMark(it.index, v);
+                                            }}
+                                            onHold={() => setSliding(it.index)} onDouble={() => openAnswer(it, `${sec.subject || 'Question'} ${labelOf(it)}`)}
                                         />
                                     ))}
                                 </div>
@@ -545,6 +587,7 @@
                     })
                 )}
 
+                {answer && <AnswerSheet title={answer.title} q={answer.item.q} onClose={() => setAnswer(null)} />}
                 {slidingItem && (
                     <div ref={sliderRef} className={`se-part is-${(current[sliding] || 0) >= questionMax(slidingItem.q) ? 'full' : current[sliding] ? 'part' : 'none'}`}>
                         <span>{slidingSec.subject} <b>{labelOf(slidingItem)}</b></span>
