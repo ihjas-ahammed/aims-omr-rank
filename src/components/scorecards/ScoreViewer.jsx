@@ -86,6 +86,38 @@ function digitFromKeyCode(e) {
     return m ? m[1] : null;
 }
 
+// Downloads a ZIP with the latest exam report (PDF) of every selected class
+window.ReportZipButton = function ReportZipButton({ files, filesData }) {
+    const { useState } = React;
+    const { Button, CircularProgress } = MaterialUI;
+    const [step, setStep] = useState('');
+    const download = async () => {
+        setStep('Reading the marks…');
+        try {
+            const core = window.AimsExamReport || await window.loadLazyComponent('AimsExamReport', '/static/js/components/ExamReportCore.js');
+            const loaded = (file) => filesData[file] && !filesData[file].loading && !filesData[file].error;
+            await core.downloadLatest(files, (file) => (loaded(file) ? filesData[file] : window.api.getCSVData(file)), setStep);
+        } catch (err) {
+            console.error(err);
+            alert('The report ZIP was not made. ' + err.message);
+        }
+        setStep('');
+    };
+    return (
+        <Button
+            size="small"
+            variant="outlined"
+            onClick={download}
+            disabled={Boolean(step) || !files.length}
+            title="The latest exam report of every selected class, as PDF files in one ZIP"
+            startIcon={step ? <CircularProgress size={15} color="inherit" /> : <span className="material-symbols-rounded" style={{ fontSize: 17 }}>folder_zip</span>}
+            sx={{ textTransform: 'none', fontSize: 12.5, fontWeight: 700, height: 32, borderRadius: '6px', color: '#4f46e5', borderColor: '#4f46e5' }}
+        >
+            {step || 'Report ZIP'}
+        </Button>
+    );
+};
+
 // The switch for auto send, which runs on the main server. The web app has no switch, but its marks are sent too.
 window.AutoSendSwitch = function AutoSendSwitch({ onSent }) {
     const { useState, useEffect } = React;
@@ -4857,6 +4889,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 >
                     Exam Report
                 </Button>
+                <window.ReportZipButton files={selectedFiles} filesData={filesData} />
                 <Button
                     size="small"
                     variant="contained"

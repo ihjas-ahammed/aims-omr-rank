@@ -13,6 +13,7 @@
  *   getQuestionMarks(file, header)      -> { NAME: { set, marks } }, for exams with question-wise valuation
  *   writeCell(file, row, col, value, { name, header }, { set, marks }?) -> { success } or { error }
  *   getAbsent(file, header)             -> names without a punch on the exam day, or null when not known
+ *   downloadReports(files, onStep)      -> text for the user; downloads the latest exam reports of these files as a ZIP
  *   subscribe(callback)                 -> unsubscribe function; callback(what, files): data may have changed
  *                                          ('attendance': only the punches), in these files or in any when not given
  */
@@ -180,6 +181,7 @@
     const SEND = 'M21 3L10 14M21 3l-7 18-4-7-7-4z';
     const DOWN = 'M6 9l6 6 6-6';
     const BACK = 'M15 5l-7 7 7 7';
+    const DOWNLOAD = 'M12 4v11M7 10.5l5 5 5-5M5 20h14';
 
     // ---------- double tap ----------
     // A single tap waits a moment, because opening something at once would move it away from the second tap.
@@ -689,6 +691,22 @@
 
     window.AimsNameSearch = { startsOf, byLetters, byText, LetterPicker };      // also used by Note Checking in aims-omr-rank
 
+    // ---------- exam report ----------
+    // The latest exam reports of these files as PDF files in one ZIP
+    function ReportButton({ api, files, label }) {
+        const [state, setState] = useState({});         // { step }, { done } or { error }
+        const download = () => {
+            setState({ step: 'Reading the marks…' });
+            api.downloadReports(files, (step) => setState({ step })).then((done) => setState({ done }), (err) => setState({ error: err.message }));
+        };
+        return (
+            <div className="se-report">
+                <button type="button" disabled={Boolean(state.step) || !files.length} onClick={download}><Icon d={DOWNLOAD} size={18} /><span>{state.step || label}</span></button>
+                <p role="status" className={state.error ? 'is-error' : ''}>{state.error ? `Not downloaded. ${state.error}` : state.done}</p>
+            </div>
+        );
+    }
+
     // ---------- auto send ----------
     // status: { on, offline, items: [{ status, note }] }, oldest card first. A waiting card has a note while the PC cannot send.
     function SendingChip({ status }) {
@@ -706,7 +724,7 @@
 
     // ---------- main screen ----------
     const NO_KEY = { state: 'loading', sets: [], questionWise: false };
-    window.AimsScoreEntry = function AimsScoreEntry({ api, onExit }) {
+    window.AimsScoreEntry = function AimsScoreEntry({ api, onExit, onFull }) {
         const [files, setFiles] = useState(null);
         const [setup, setSetup] = useState(() => {
             const s = readLs(LS.setup, {});
@@ -1054,6 +1072,8 @@
                             <button key={b} type="button" aria-pressed={b === batch} onClick={() => pick({ batch: b, header: '', files: files.filter((f) => baseClass(f) === b) }, 'exam')}>{b}</button>
                         ))}
                     </div>
+                    {files && files.length > 0 && <ReportButton api={api} files={files} label="Latest exam reports of all classes (ZIP)" />}
+                    {onFull && <button type="button" className="se-full" onClick={onFull}>Open the full dashboard</button>}
                 </div></div>
             );
         }
@@ -1066,6 +1086,7 @@
                         <h1>{batch}: which exam?</h1>
                     </header>
                     {errors('load')}
+                    {ready && exams.length > 0 && <ReportButton key={batch} api={api} files={batchFiles} label={`Latest exam report of ${batch} (ZIP)`} />}
                     {!ready && <p className="se-note">Loading exams…</p>}
                     {ready && exams.length === 0 && !batchFiles.some((f) => loadErrors[f]) && <p className="se-note">This class has no exams yet. Add one from the main dashboard.</p>}
                     <ul className="se-exams">

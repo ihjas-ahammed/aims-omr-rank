@@ -25,6 +25,15 @@
 .se-classes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .se-classes button { min-height: 50px; padding: 6px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 15px; font-weight: 800; }
 .se-classes button[aria-pressed=true], .se-exams button[aria-pressed=true] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+.se-report { margin: 0 0 8px; }
+.se-classes + .se-report { margin-top: 14px; }
+.se-report button { width: 100%; min-height: 44px; padding: 6px 12px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--blue); border-radius: 10px; background: var(--card); color: var(--blue); font-size: 13.5px; font-weight: 800; }
+.se-report button:disabled { opacity: .7; }
+.se-report button:active { background: #e8effa; }
+.se-report p { padding: 6px 4px 0; color: var(--soft); }
+.se-report p:empty { display: none; }
+.se-report p.is-error { color: var(--red); }
+.se-root .se-full { display: block; margin: 14px auto 0; padding: 10px 14px; color: var(--soft); text-decoration: underline; }
 .se-exams { display: grid; gap: 6px; }
 .se-exams button { width: 100%; min-height: 48px; padding: 6px 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
 .se-exams b { display: block; font-size: 14px; }

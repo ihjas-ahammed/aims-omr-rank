@@ -149,6 +149,10 @@ function parseOnlineExamRoute(pathname: string, hash: string, search: string): {
   return null;
 }
 
+// Phones show the score entry page in place of the scorecards. "Open the full dashboard" there sets this for the browser tab.
+const FULL_SCORECARDS_KEY = 'aims_full';
+const isPhone = () => window.matchMedia('(pointer: coarse)').matches && Math.min(window.screen.width, window.screen.height) < 600;
+
 export function checkIsStandaloneApp(): boolean {
   if (typeof window === 'undefined') return false;
   return (
@@ -608,6 +612,7 @@ function AppPages() {
     return localStorage.getItem('aims_admin_logged_in') === 'true';
   });
   const [view, setView] = useState<ViewState>(() => resolveInitialView());
+  const [fullScorecards, setFullScorecards] = useState(() => !isPhone() || Boolean(sessionStorage.getItem(FULL_SCORECARDS_KEY)));
 
   const [apiKeys, setApiKeys] = useState<string[]>(() => {
     const saved = localStorage.getItem('omr_apiKeysList');
@@ -1415,14 +1420,20 @@ function AppPages() {
     return <NoteCheckingGate onBack={() => navigateToView('lab')} />;
   }
 
-  if (view === 'scorecards') {
+  if (view === 'scorecards' && fullScorecards) {
     return <ScorecardsPage />;
   }
 
-  if (view === 'score-entry') {
+  if (view === 'score-entry' || view === 'scorecards') {
+    const phone = isPhone();
+    const openScorecards = () => {
+      sessionStorage.setItem(FULL_SCORECARDS_KEY, '1');
+      setFullScorecards(true);
+      navigateToView('scorecards');
+    };
     return (
-      <NoteCheckingGate title="Score Entry" onBack={() => navigateToView('scorecards')}>
-        <ScoreEntryPage onExit={() => navigateToView('scorecards')} />
+      <NoteCheckingGate title="Score Entry" onBack={() => navigateToView(phone ? 'lab' : 'scorecards')}>
+        <ScoreEntryPage {...(phone ? { onFull: openScorecards } : { onExit: openScorecards })} />
       </NoteCheckingGate>
     );
   }
