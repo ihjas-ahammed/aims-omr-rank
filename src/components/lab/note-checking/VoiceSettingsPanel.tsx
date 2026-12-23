@@ -47,7 +47,7 @@ export default function VoiceSettingsPanel({ value, onChange }: Props) {
   return (
     <div className="mb-3 rounded-lg border border-gray-200 bg-white p-3 space-y-2 text-sm">
       <div className="font-bold text-gray-800">
-        Speech recognition <span className="font-normal text-xs text-gray-400">(applied next time you start Voice tick)</span>
+        Speech recognition
       </div>
       <select value={value.lang} onChange={e => set({ lang: e.target.value })} className="w-full px-2 py-1.5 rounded border border-gray-200 text-sm">
         {LANGS.map(([c, n]) => (

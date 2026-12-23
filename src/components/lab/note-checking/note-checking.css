@@ -1,0 +1,88 @@
+/* Note Checking. The base look (.se-*) comes from the phone score entry: scorecards/score-entry/score-entry.css */
+.nc-root { max-width: 720px; }
+.nc-loading { display: grid; place-items: center; padding: 64px 0; color: var(--soft); }
+.nc-empty { padding: 28px 12px !important; text-align: center; color: var(--soft); }
+
+/* class picker */
+.nc-classes { gap: 10px; }
+.nc-classes button { min-height: 76px; font-size: 19px; line-height: 1.2; }
+.nc-classes small { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.nc-classes button:active { background: var(--paper); }
+
+/* top bar */
+.nc-page { flex: 1; min-width: 0; font-size: 14px; font-weight: 700; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nc-root .se-top { padding-top: 5px; }
+.nc-root .se-search { margin-top: 5px; }
+.nc-letters { justify-content: flex-start; letter-spacing: .06em; }
+.nc-who { flex: 1; min-width: 0; }
+.nc-who h1 { font-size: 16px; font-weight: 800; line-height: 1.2; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.nc-who p { display: flex; align-items: center; gap: 7px; margin-top: 2px; font-size: 12px; font-weight: 700; color: var(--soft); font-variant-numeric: tabular-nums; }
+
+/* rows of buttons */
+.nc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.nc-tools .se-chip { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 40px; background: var(--card); }
+.nc-tools .se-chip[aria-pressed=true] { background: var(--ink); }
+.nc-tools .se-seg { margin-left: auto; }
+.nc-tools .se-seg button { padding: 0 9px; }
+.nc-tools input[type=date] { height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); font: inherit; font-weight: 700; color: var(--ink); }
+.nc-tools .nc-leave[aria-pressed=true] { background: var(--blue); border-color: var(--blue) !important; color: #fff; }
+.nc-tools .nc-half[aria-pressed=true] { background: #b45309; border-color: #b45309 !important; color: #fff; }
+.nc-tools .nc-voice[aria-pressed=true], .nc-tools .nc-incomplete[aria-pressed=true] { background: var(--red); border-color: var(--red) !important; color: #fff; }
+.nc-tools .nc-ideal[aria-pressed=true] { background: #fdf0c9; border-color: #d9a514 !important; color: #a87400; }
+
+/* subjects: the filter of the list, and the tabs of a student */
+.nc-filter-subjects { display: flex; gap: 5px; margin: 0 -8px 8px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+.nc-filter-subjects button { flex: 1 0 auto; min-height: 36px; padding: 0 6px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); font-weight: 700; white-space: nowrap; }
+.nc-filter-subjects small { margin-left: 4px; font-size: 12px; font-weight: 700; color: var(--red); font-variant-numeric: tabular-nums; }
+.nc-filter-subjects small.is-zero { color: var(--soft); }
+.nc-filter-subjects button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.nc-filter-subjects button[aria-pressed=true] small { color: #ffb4ad; }
+.nc-subjects { display: grid; grid-template-columns: repeat(auto-fit, minmax(74px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.nc-subjects button { position: relative; min-height: 50px; padding: 4px 4px 7px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; }
+.nc-subjects b { display: block; font-size: 14px; font-weight: 800; }
+.nc-subjects small { font-size: 11.5px; font-weight: 600; color: var(--soft); font-variant-numeric: tabular-nums; }
+.nc-subjects i { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--green); }
+.nc-subjects button[aria-pressed=true] { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); background: #eef4fd; }
+.nc-subject-head { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 4px 4px; }
+.nc-subject-head h2 { font-size: 14px; font-weight: 800; }
+.nc-subject-head .se-tick-all { margin-left: auto; }
+.nc-day { display: flex; justify-content: space-between; padding: 8px 4px 5px; font-size: 12.5px; font-weight: 800; color: var(--soft); }
+
+/* students. A double tap marks leave, so it must not zoom or select text. */
+.nc-row, .nc-chapter { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.se-list .nc-row { min-height: 54px; gap: 8px; padding: 6px 10px; }
+.nc-row .se-no { width: 28px; }
+.nc-main { flex: 1; min-width: 0; }
+.nc-name { display: flex; align-items: center; gap: 6px; }
+.nc-main .se-name { flex: 0 1 auto; font-size: 13.5px; line-height: 1.25; overflow-wrap: anywhere; }
+.nc-stats { display: flex; flex-wrap: wrap; gap: 3px 4px; margin-top: 3px; }
+.nc-stats span, .nc-count b { border-radius: 5px; padding: 1px 5px; font-size: 11px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nc-root .is-green { background: #e0f2e5; color: #14692f; }
+.nc-root .is-yellow { background: #fdf0d5; color: #8a4407; }
+.nc-root .is-new { background: var(--paper); color: var(--soft); }
+.nc-root .is-red { background: #fbe4e2; color: var(--red); }
+.nc-missing { display: block; font-size: 12px; font-weight: 700; color: var(--red); }
+.nc-complete { display: block; font-size: 12px; font-weight: 700; color: var(--green); }
+.nc-count { flex: none; min-width: 44px; text-align: right; }
+.nc-count b { display: inline-block; font-size: 12.5px; font-weight: 800; }
+.nc-count small { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: var(--soft); }
+.nc-on-leave { flex: none; padding: 1px 7px; border-radius: 6px; background: var(--blue); color: #fff; font-size: 10.5px; font-weight: 800; }
+.nc-when { flex: none; font-size: 11.5px; font-weight: 600; color: var(--soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* chapters */
+.se-list .nc-chapter { min-height: 48px; }
+.nc-chapter i { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 2px solid #cfc8ba; border-radius: 8px; background: var(--card); font-style: normal; font-size: 14px; font-weight: 800; }
+.nc-chapter.is-done { background: #f0f8f1; }
+.nc-chapter.is-done i { background: var(--green); border-color: var(--green); color: #fff; }
+.nc-chapter.is-part { background: #fdf6e7; }
+.nc-chapter.is-part i { background: #fdeed8; border-color: #d98a1f; color: #92400e; }
+.nc-title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.nc-title small { display: block; font-size: 11.5px; color: var(--soft); }
+
+/* voice */
+.nc-heard { margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-weight: 700; }
+.nc-heard p { display: flex; align-items: center; gap: 8px; }
+.nc-heard i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #cfc8ba; }
+.nc-heard i.is-on { background: var(--red); }
+.nc-heard .is-ok { color: var(--green); }
+.nc-heard .is-err { color: var(--red); }

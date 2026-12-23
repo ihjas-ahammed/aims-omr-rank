@@ -634,6 +634,27 @@
         return p;
     }
 
+    // Students are { name, no, starts: startsOf(name) }. First names first, then names where a later part matches.
+    const byLetters = (students, prefix) => {
+        const first = (s) => (s.starts[0] || '').startsWith(prefix);
+        const found = students.filter((s) => s.starts.some((n) => n.startsWith(prefix)));
+        return [...found.filter(first), ...found.filter((s) => !first(s))];
+    };
+    // A number finds the student number. Text finds names that start with it first, then later words.
+    const byText = (students, text) => {
+        const q = text.trim().toUpperCase();
+        if (/^\d+$/.test(q)) return students.filter((s) => s.no.startsWith(q));
+        const words = q.split(/\s+/);
+        const rank = (s) => {
+            const n = s.name.toUpperCase();
+            if (n.startsWith(q)) return 0;
+            const parts = n.split(/[^A-Z0-9]+/);
+            if (words.every((w) => parts.some((p) => p.startsWith(w)))) return 1;
+            return n.includes(q) ? 2 : 9;
+        };
+        return students.map((s) => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, s]) => s);
+    };
+
     // One letter on each key, or the next two when they still fit: at most two rows of letters give at most four rows of pairs.
     function nextKeys(starts, prefix) {
         const rest = starts.filter((n) => n.startsWith(prefix) && n.length > prefix.length).map((n) => n.slice(prefix.length));
@@ -665,6 +686,8 @@
             </div>
         );
     }
+
+    window.AimsNameSearch = { startsOf, byLetters, byText, LetterPicker };      // also used by Note Checking in aims-omr-rank
 
     // ---------- auto send ----------
     // status: { on, offline, items: [{ status, note }] }, oldest card first. A waiting card has a note while the PC cannot send.
@@ -909,26 +932,13 @@
 
         const [results, hiddenHits] = useMemo(() => {
             if (letters) {
-                // First names first, then names where a later part matches.
-                const first = (s) => s.starts[0].startsWith(prefix);
-                const found = pool.filter((s) => s.starts.some((n) => n.startsWith(prefix)));
-                return [prefix ? [...found.filter(first), ...found.filter((s) => !first(s))] : pool, []];
+                return [prefix ? byLetters(pool, prefix) : pool, []];
             }
             const q = query.trim().toUpperCase();
             if (!q) return [pool, []];
             // Absent students are found too, in case somebody forgot to punch, but listed last.
             const split = (found) => [found.filter((s) => showAbsent || !s.away), found.filter((s) => !showAbsent && s.away)];
-            if (/^\d+$/.test(q)) return split(everyone.filter((s) => s.no.startsWith(q)));
-            const words = q.split(/\s+/);
-            // Typing always searches everyone: names that start with the text first, then later words.
-            const rank = (s) => {
-                const n = s.name.toUpperCase();
-                if (n.startsWith(q)) return 0;
-                const parts = n.split(/[^A-Z0-9]+/);
-                if (words.every((w) => parts.some((p) => p.startsWith(w)))) return 1;
-                return n.includes(q) ? 2 : 9;
-            };
-            return split(everyone.map((s) => [rank(s), s]).filter(([r]) => r < 9).sort((a, b) => a[0] - b[0]).map(([, s]) => s));
+            return split(byText(everyone, q));      // typing always searches everyone
         }, [letters, pool, prefix, query, everyone, showAbsent]);
 
         const searching = letters ? prefix !== '' : query.trim().length >= 2;
