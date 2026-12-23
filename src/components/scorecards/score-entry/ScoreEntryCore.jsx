@@ -252,6 +252,37 @@
     }
 
     // ---------- student card ----------
+    // Asked right after the mark is saved: without a number the scorecard cannot be sent.
+    function NumberSheet({ student, onSave, onClose }) {
+        const [text, setText] = useState('');
+        const [error, setError] = useState('');
+        const [busy, setBusy] = useState(false);
+        const submit = async (e) => {
+            e.preventDefault();
+            const parts = text.split(',').map((p) => p.replace(/\D/g, '')).filter(Boolean);
+            if (!parts.length || parts.some((p) => p.length < 10 || p.length > 15)) { setError('Enter a number with 10 digits.'); return; }
+            setBusy(true);
+            setError('');
+            try { await onSave(parts.join(', ')); } catch (err) { setError(err.message || String(err)); setBusy(false); }
+        };
+        return (
+            <div className="se-sheet-back" onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+                <form className="se-sheet" role="dialog" aria-modal="true" aria-label={`Parent's number of ${student.name}`} onSubmit={submit} noValidate>
+                    <h2>{student.name}</h2>
+                    <p>Score saved. There is no parent's number yet, so the scorecard cannot be sent.</p>
+                    <label>Parent's WhatsApp number
+                        <input type="tel" inputMode="tel" autoComplete="off" autoFocus placeholder="10 digits" value={text} onChange={(e) => setText(e.target.value)} />
+                    </label>
+                    {error && <div role="alert">{error}</div>}
+                    <div className="se-sheet-row">
+                        <button type="button" onClick={onClose}>Skip</button>
+                        <button type="submit" className="is-main" disabled={busy}>{busy ? 'Saving…' : 'Save number'}</button>
+                    </div>
+                </form>
+            </div>
+        );
+    }
+
     function StudentCard({ student, exam, sets, keyState, questionWise, record, defaultSet, onRecord, onSave, onSkip, onClose, onTouch }) {
         // A stored breakdown is only trusted if it was never saved, or still matches the saved score.
         const usable = record && (record.saved === null || sameScore(record.saved, student.score));
@@ -483,6 +514,8 @@
         const [selected, setSelected] = useState('');
         const [lastSet, setLastSet] = useState(0);
         const [toast, setToast] = useState(null);
+        const [asking, setAsking] = useState(null);         // the student whose parent's number is missing
+        const skippedRef = useRef(new Set());
         const [queue, setQueue] = useState([]);
 
         const searchRef = useRef(null);
@@ -745,6 +778,22 @@
             enqueue({ questions, id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
             setToast({ id: student.id, text: `${student.name}: ${value}` });
             startSearch(true);
+            if (Number(value) > 0 && student.phone.replace(/\D/g, '').length < 10 && !skippedRef.current.has(`${file}|${student.name}`)) {
+                Promise.resolve(api.sendsCards ? api.sendsCards() : true).then((sends) => { if (sends) setAsking({ file, name: student.name }); }).catch(() => {});
+            }
+        };
+        const closeAsking = (skipped) => {
+            if (skipped) skippedRef.current.add(`${asking.file}|${asking.name}`);
+            setAsking(null);
+            if (!letters && searchRef.current) searchRef.current.focus();
+        };
+        const saveNumber = async (phone) => {
+            await chainRef.current;         // the mark first: it finds the student by name and number
+            const res = await api.savePhone(asking.file, asking.name, phone);
+            if (!res || res.error || res.success === false) throw new Error((res && res.error) || 'The number was not saved.');
+            setToast({ id: '', text: `Number saved: ${asking.name}` });
+            closeAsking(false);
+            loadClass(fileRef.current);
         };
         useEffect(() => {
             if (!toast) return undefined;
@@ -917,9 +966,10 @@
                 {toast && !active && !problems.some((p) => p.id === toast.id) && (
                     <div className="se-toast" role="status">
                         <span>{toast.text}</span>
-                        <button type="button" onClick={() => { openStudent(toast.id); setToast(null); }}>Edit</button>
+                        {toast.id && <button type="button" onClick={() => { openStudent(toast.id); setToast(null); }}>Edit</button>}
                     </div>
                 )}
+                {asking && <NumberSheet key={asking.name} student={asking} onSave={saveNumber} onClose={() => closeAsking(true)} />}
             </div>
         );
     };

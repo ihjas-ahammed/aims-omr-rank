@@ -89,7 +89,7 @@ function digitFromKeyCode(e) {
 // The switch for auto send, which runs on the main server. The web app has no switch, but its marks are sent too.
 window.AutoSendSwitch = function AutoSendSwitch({ onSent }) {
     const { useState, useEffect } = React;
-    const { Box, Checkbox, FormControlLabel, Typography } = MaterialUI;
+    const { Box, Button, Checkbox, FormControlLabel, Typography } = MaterialUI;
     const [state, setState] = useState(null);
 
     useEffect(() => {
@@ -117,6 +117,7 @@ window.AutoSendSwitch = function AutoSendSwitch({ onSent }) {
     const open = state.items.filter(i => i.status === 'waiting' || i.status === 'sending');
     const failed = state.items.filter(i => i.status === 'failed');
     const sent = state.items.filter(i => i.status === 'sent');
+    const noNumber = state.items.filter(i => i.status === 'no_number');
     const now = open.find(i => i.status === 'sending') || open[0];
     const text = !state.on && !open.length ? '' : now
         ? `${now.status === 'sending' ? 'Sending' : now.note || 'Waiting'}: ${now.name}${open.length > 1 ? ` +${open.length - 1}` : ''}`
@@ -128,6 +129,12 @@ window.AutoSendSwitch = function AutoSendSwitch({ onSent }) {
                 label={<Typography sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>Auto send from other devices</Typography>}
                 sx={{ mr: 0, userSelect: 'none' }}
             />
+            {noNumber.length > 0 && (
+                <Button size="small" variant="outlined" color="error" onClick={() => window.api.askNumbers(noNumber).then(onSent)} title={noNumber.map(i => i.name).join('\n')}
+                    sx={{ fontSize: 12, fontWeight: 700, textTransform: 'none', py: 0.1, px: 1 }}>
+                    {noNumber.length === 1 ? `Add number: ${noNumber[0].name}` : `Add ${noNumber.length} missing numbers`}
+                </Button>
+            )}
             {text && <Typography role="status" sx={{ fontSize: 12, fontWeight: 600, color: failed.length && !now ? '#b3261e' : 'text.secondary' }}>{text}</Typography>}
         </Box>
     );

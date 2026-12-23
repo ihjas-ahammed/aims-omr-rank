@@ -150,6 +150,7 @@ window.StudentCard = function StudentCard({ headers, row, rowIndex, filename, at
         };
 
         if (type === 'current') {
+            payload.student = draft[1];
             payload.resume_index = rowIndex + 1;
             payload.limit_rows = 1;
             payload.resend_mode = 'all'; // Force send current student
