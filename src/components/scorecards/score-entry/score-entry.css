@@ -157,10 +157,12 @@
 .se-sec-name + .se-tick-all { height: 26px; }
 .se-sec-name + .se-tick-all::before { inset: -4px -8px; }
 .se-blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; padding: 7px 10px 8px; border-top: 1px solid var(--line); }
-.se-root .se-block { position: relative; height: 46px; padding: 0; border: 1.5px solid #cfc8ba; border-radius: 10px; background: var(--card); font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.se-root .se-block { position: relative; height: 46px; padding: 0 0 13px; border: 1.5px solid #cfc8ba; border-radius: 10px; background: var(--card); font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .se-root .se-block.is-full { background: var(--green); border-color: var(--green); color: #fff; }
-.se-root .se-block.is-part { padding-bottom: 13px; border-color: var(--amber); background: linear-gradient(to right, #fbdfae var(--fill), #fdf6e7 var(--fill)); color: #7c3a06; }
-.se-block small { position: absolute; left: 0; right: 0; bottom: 4px; font-size: 11px; font-weight: 700; line-height: 1; }
+.se-root .se-block.is-part { border-color: var(--amber); background: linear-gradient(to right, #fbdfae var(--fill), #fdf6e7 var(--fill)); color: #7c3a06; }
+.se-block small { position: absolute; left: 0; right: 0; bottom: 5px; font-size: 10px; font-weight: 600; line-height: 1; color: var(--soft); }
+.is-full.se-block small { color: rgba(255, 255, 255, .85); }
+.is-part.se-block small { font-size: 11px; font-weight: 700; color: inherit; }
 .se-root .se-block.is-active { box-shadow: 0 0 0 3px rgba(37, 99, 196, .4); }
 .se-part { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 2; max-width: 600px; margin: 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 4px 8px 12px; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -6px 18px rgba(26, 23, 20, .1); font-weight: 700; }
 .se-part input[type=range] { flex: 1; min-width: 0; height: 40px; }

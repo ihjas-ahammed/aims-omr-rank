@@ -315,7 +315,7 @@
                 onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClick={click}
                 onContextMenu={(e) => { e.preventDefault(); hold(e.currentTarget); }}
             >
-                {label}{state === 'part' && <small>{fmt(value)}/{fmt(max)}</small>}
+                {label}<small>{state === 'part' ? `${fmt(value)}/${fmt(max)}` : `${fmt(max)} ${max === 1 ? 'mark' : 'marks'}`}</small>
             </button>
         );
     }
