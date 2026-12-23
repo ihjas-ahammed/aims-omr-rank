@@ -16,6 +16,218 @@ var {
     Switch, FormControlLabel, Tooltip, Alert, LinearProgress, Grid, Divider, Badge
 } = MaterialUI;
 
+// --- Lists: a table from 700 px, cards below it. Plain elements, added in steps, so a long list never blocks the page ---
+const LIST_CSS = `
+.att-bar { height: 3px; overflow: hidden; border-radius: 2px; }
+.att-bar.on { background: #d1fae5; }
+.att-bar i { display: block; height: 100%; background: #059669; transition: width .15s linear; }
+.att-bar.wait i { width: 35%; animation: att-run 1.1s ease-in-out infinite; }
+@keyframes att-run { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+.att-body { transition: opacity .15s; }
+.att-body.old { opacity: .45; }
+.att-empty { padding: 32px 16px; text-align: center; font-size: 13.5px; color: #6b6356; }
+.att-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.att-t { width: 100%; border-collapse: collapse; font-size: 14px; color: #1a1714; }
+.att-t th { padding: 8px 16px; background: #faf9f6; font-weight: 800; text-align: left; white-space: nowrap; border-bottom: 1px solid #e0e0e0; }
+.att-t td { padding: 6px 16px; border-bottom: 1px solid #e6e4df; }
+.att-t tbody tr:not(.att-head):hover { background: rgba(0,0,0,0.02); }
+@media (max-width: 1199.95px) { .att-t th, .att-t td { padding-left: 9px; padding-right: 9px; } }
+.att-t .c { text-align: center; }
+.att-t .absent { background: rgba(239,68,68,0.03); }
+.att-t .att-head td { background: #f1efe9; font-weight: 800; font-size: 13px; }
+.att-card { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 7px 12px; border-bottom: 1px solid #eceae5; content-visibility: auto; contain-intrinsic-size: auto 54px; }
+.att-card.absent { background: rgba(239,68,68,0.04); }
+.att-h { padding: 7px 12px; background: #f1efe9; font-weight: 800; font-size: 12.5px; color: #1a1714; }
+.att-no { flex: 0 0 22px; font-size: 11px; color: #8a8175; text-align: right; font-variant-numeric: tabular-nums; }
+.att-main { flex: 1; min-width: 0; }
+.att-name { font-size: 13.5px; font-weight: 700; line-height: 1.25; color: #1a1714; overflow-wrap: anywhere; }
+.att-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; margin-top: 3px; font-size: 11.5px; color: #6b6356; }
+.att-side { flex-shrink: 0; text-align: right; font-size: 11px; color: #6b6356; line-height: 1.45; }
+.att-side b { display: block; font-size: 12.5px; color: #059669; }
+.att-mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.att-chip { display: inline-block; padding: 1px 8px; border-radius: 10px; background: #ebe9e4; color: #1a1714; font-size: 10.5px; font-weight: 700; line-height: 16px; white-space: nowrap; }
+.att-chip.ok { background: #d1fae5; color: #047857; }
+.att-chip.bad { background: #fee2e2; color: #b91c1c; }
+.att-chip.mark { background: #fef3c7; color: #b45309; }
+.att-chip.info { background: #e0e7ff; color: #4338ca; }
+.att-pa { display: inline-block; flex-shrink: 0; width: 28px; border-radius: 8px; background: #dc2626; color: #fff; font-size: 12px; font-weight: 800; line-height: 24px; text-align: center; }
+.att-pa.p { background: #16a34a; }
+.att-g { height: 22px; min-width: 38px; padding: 0 6px; border: 1px solid rgba(0,0,0,0.14); border-radius: 6px; background: #fff; color: #8a8175; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+.att-g + .att-g { margin-left: 4px; }
+.att-ghost { border-radius: 4px; background: #eceae5; animation: att-pulse 1.2s ease-in-out infinite alternate; }
+@keyframes att-pulse { from { opacity: 1; } to { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .att-bar.wait i { width: 100%; opacity: .5; animation: none; } .att-ghost { animation: none; } }
+`;
+
+// part: 0 to 1 when it is known how much is done, null while waiting for the first answer.
+const LoadBar = ({ on, part = null }) => (
+    <div
+        className={`att-bar${on ? ' on' : ''}${on && part === null ? ' wait' : ''}`}
+        {...(on ? { role: 'progressbar', 'aria-label': 'Loading', ...(part === null ? {} : { 'aria-valuenow': Math.round(part * 100) }) } : {})}
+    >
+        {on && <i style={part === null ? undefined : { width: `${Math.max(4, part * 100)}%` }} />}
+    </div>
+);
+
+const LIST_STEP = 40;
+
+// view.cols: [heading, cell(row, number), class]. A step is drawn again only when its rows change, so
+// view may only use the row itself (and functions that do not depend on the current render).
+const ListStep = React.memo(function ListStep({ entries, view, phone }) {
+    if (phone) {
+        return entries.map(e => e.head
+            ? <div key={e.key} className="att-h">{e.head}</div>
+            : <div key={e.key} className={`att-card ${view.tone ? view.tone(e.row) : ''}`}>{view.card(e.row, e.no)}</div>);
+    }
+    return (
+        <tbody>
+            {entries.map(e => e.head
+                ? <tr key={e.key} className="att-head"><td colSpan={view.cols.length}>{e.head}</td></tr>
+                : (
+                    <tr key={e.key} className={view.tone ? view.tone(e.row) : ''}>
+                        {view.cols.map(([heading, cell, cls]) => <td key={heading} className={cls}>{cell(e.row, e.no)}</td>)}
+                    </tr>
+                ))}
+        </tbody>
+    );
+}, (a, b) => a.entries === b.entries && a.phone === b.phone);
+
+function AttendanceList({ groups, view, loading = false, part = null, empty }) {
+    const phone = MaterialUI.useMediaQuery('(max-width: 699.95px)', { noSsr: true });
+    const latest = React.useDeferredValue(groups); // typing in the search box goes first
+    const steps = useMemo(() => {
+        const entries = latest.flatMap((g, gi) => [
+            ...(g.head ? [{ key: `head${gi}`, head: g.head }] : []),
+            ...g.items.map((row, i) => ({ key: `${gi}-${view.id(row) || i}`, row, no: i + 1 }))
+        ]);
+        const out = [];
+        for (let i = 0; i < entries.length; i += LIST_STEP) out.push(entries.slice(i, i + LIST_STEP));
+        return out;
+    }, [latest]);
+    const [shown, setShown] = useState(1);
+    const filling = shown < steps.length;
+    useEffect(() => {
+        if (!filling) return;
+        const id = setTimeout(() => setShown(n => n + 1), 16);
+        return () => clearTimeout(id);
+    }, [shown, filling]);
+
+    const body = steps.slice(0, shown).map((entries, i) => <ListStep key={i} entries={entries} view={view} phone={phone} />);
+    return (
+        <>
+            <LoadBar on={loading || filling} part={loading ? part : shown / steps.length} />
+            {!steps.length && loading && Array.from({ length: 8 }, (_, i) => (
+                <div key={i} className="att-card" aria-hidden="true">
+                    <div className="att-main">
+                        <div className="att-ghost" style={{ height: 13, width: `${45 + (i * 13) % 30}%` }} />
+                        <div className="att-ghost" style={{ height: 10, width: '28%', marginTop: 7 }} />
+                    </div>
+                    <div className="att-ghost" style={{ height: 22, width: 52 }} />
+                </div>
+            ))}
+            {!steps.length && !loading && <div className="att-empty">{empty}</div>}
+            {steps.length > 0 && (
+                <div className={`att-body${loading ? ' old' : ''}`}>
+                    {phone ? body : (
+                        <div className="att-scroll">
+                            <table className="att-t" style={{ minWidth: view.min || 640 }}>
+                                <thead><tr>{view.cols.map(([heading, , cls]) => <th key={heading} className={cls}>{heading}</th>)}</tr></thead>
+                                {body}
+                            </table>
+                        </div>
+                    )}
+                </div>
+            )}
+        </>
+    );
+}
+
+const batchChip = r => <span className="att-chip">{r.department || 'General'}</span>;
+const mono = (text, color) => <span className="att-mono" style={color ? { color } : undefined}>{text}</span>;
+const hhmm = t => String(t || '').slice(0, 5);
+const VERIFY = { 1: 'Fingerprint', 2: 'Password', 3: 'Card' };
+const inOut = l => <span className={`att-chip ${l.in_out_mode === 0 ? 'ok' : 'bad'}`}>{l.in_out_mode === 0 ? 'IN' : l.in_out_mode === 1 ? 'OUT' : 'Check'}</span>;
+
+const LOGS_VIEW = {
+    id: l => l.id,
+    min: 620,
+    cols: [
+        ['Date', l => mono(l.date)],
+        ['Time', l => mono(l.time, '#059669')],
+        ['Enroll #', l => mono(l.enroll_number)],
+        ['Name', l => <strong>{l.user_name || '—'}</strong>],
+        ['Department', batchChip],
+        ['Verify Mode', l => <span className="att-chip">{VERIFY[l.verify_mode] || 'Auto'}</span>],
+        ['Type', inOut]
+    ],
+    card: l => (
+        <>
+            <div className="att-main">
+                <div className="att-name">{l.user_name || '—'}</div>
+                <div className="att-sub">{batchChip(l)}<span>#{l.enroll_number}</span>{inOut(l)}</div>
+            </div>
+            <div className="att-side"><b className="att-mono">{l.time}</b>{l.date}<br />{VERIFY[l.verify_mode] || 'Auto'}</div>
+        </>
+    )
+};
+
+const roleChip = u => <span className={`att-chip ${u.privilege === 3 ? 'mark' : ''}`}>{u.privilege === 3 ? 'Admin' : 'User'}</span>;
+const USERS_VIEW = {
+    id: u => u.enroll_number,
+    cols: [
+        ['Enroll #', u => mono(u.enroll_number)],
+        ['Name', u => <strong>{u.name || '—'}</strong>],
+        ['Department / Batch', batchChip],
+        ['Designation', u => u.designation || '—'],
+        ['Card / RFID #', u => mono(u.card_number || '—')],
+        ['Role', roleChip, 'c'],
+        ['Total Punches', u => mono(u.total_punches ?? '—'), 'c']
+    ],
+    card: u => (
+        <>
+            <div className="att-main">
+                <div className="att-name">{u.name || '—'}</div>
+                <div className="att-sub">
+                    {batchChip(u)}<span>#{u.enroll_number}</span>
+                    {u.privilege === 3 && roleChip(u)}
+                    {u.designation && <span>{u.designation}</span>}
+                    {Number(u.card_number) > 0 && <span>Card {u.card_number}</span>}
+                </div>
+            </div>
+            {u.total_punches !== undefined && <div className="att-side"><b>{u.total_punches}</b>punches</div>}
+        </>
+    )
+};
+
+const HISTORY_VIEW = {
+    id: h => h.id,
+    min: 620,
+    cols: [
+        ['Timestamp', h => mono(h.timestamp)],
+        ['Trigger', h => <span className="att-chip">{h.trigger_type || 'auto'}</span>],
+        ['Status', h => <span className={`att-chip ${h.status === 'success' ? 'ok' : 'bad'}`}>{h.status}</span>],
+        ['Users Synced', h => mono(h.users_synced)],
+        ['Logs Synced', h => mono(h.logs_synced)],
+        ['New Added', h => mono(`+${h.new_logs_added}`, '#059669')],
+        ['Duration', h => mono(`${h.duration_ms} ms`)]
+    ],
+    card: h => (
+        <>
+            <div className="att-main">
+                <div className="att-name att-mono">{h.timestamp}</div>
+                <div className="att-sub">
+                    <span className={`att-chip ${h.status === 'success' ? 'ok' : 'bad'}`}>{h.status}</span>
+                    <span>{h.trigger_type || 'auto'}</span><span>{h.users_synced} users</span><span>{h.logs_synced} logs</span>
+                </div>
+            </div>
+            <div className="att-side"><b>+{h.new_logs_added}</b>{h.duration_ms} ms</div>
+        </>
+    )
+};
+
+// Sorting and drawing 400 students again for an unchanged answer is wasted work on a phone.
+const keepSame = next => old => (JSON.stringify(old) === JSON.stringify(next) ? old : next);
+
 window.Attendance = function Attendance() {
     // --- Navigation Sub-Tabs ---
     const [subTab, setSubTab] = useState(0); // 0: Overview, 1: Attendance Sheet, 2: Logs, 3: Users, 4: Cloud Sync, 5: Backups & Settings
@@ -35,7 +247,7 @@ window.Attendance = function Attendance() {
     const [scanModalOpen, setScanModalOpen] = useState(false);
     const [ipModalOpen, setIpModalOpen] = useState(false);
     const [printModalOpen, setPrintModalOpen] = useState(false);
-    const [printDate, setPrintDate] = useState(() => new Date().toISOString().split('T')[0]);
+    const [printDate, setPrintDate] = useState(() => new Date().toLocaleDateString('en-CA'));
     const [printClasses, setPrintClasses] = useState([]);
     const [printOrientation, setPrintOrientation] = useState('portrait');
     const [printColumns, setPrintColumns] = useState(3);
@@ -52,7 +264,7 @@ window.Attendance = function Attendance() {
     const [discoveredDevices, setDiscoveredDevices] = useState([]);
 
     // --- Sub-Tab 1: Attendance Sheet State ---
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Date().toLocaleDateString('en-CA');
     const [sheetDate, setSheetDate] = useState(todayStr);
     const [sheetDept, setSheetDept] = useState(() => {
         return (window.AIMSState && window.AIMSState.getSelectedClass()) || 'All';
@@ -89,6 +301,8 @@ window.Attendance = function Attendance() {
     const [logsDept, setLogsDept] = useState('');
     const [logsSearch, setLogsSearch] = useState('');
     const [logsLoading, setLogsLoading] = useState(false);
+    const [logsPart, setLogsPart] = useState(null);
+    const [logsFirstDate, setLogsFirstDate] = useState('');
 
     // --- Sub-Tab 3: Enrolled Users State ---
     const [users, setUsers] = useState([]);
@@ -105,25 +319,28 @@ window.Attendance = function Attendance() {
     const [backups, setBackups] = useState([]);
     const [syncHistory, setSyncHistory] = useState([]);
 
-    // --- Initial Load ---
-    const fetchGlobalData = async () => {
-        try {
-            const [stRes, statsRes, deptRes, cloudRes] = await Promise.all([
-                api.getAttendanceStatus(),
-                api.getAttendanceStats(),
-                api.getAttendanceDepartments(),
-                api.getAttendanceCloudStatus()
-            ]);
-            if (stRes.success) {
-                setStatusData(stRes);
-                if (stRes.current_ip) setCustomIp(stRes.current_ip);
-            }
-            if (statsRes.success) setStats(statsRes.stats);
-            if (deptRes.success) setDepartments(deptRes.departments || []);
-            if (cloudRes.success) setCloudStatus(cloudRes);
-        } catch (e) {
-            console.error('Error fetching attendance overview:', e);
+    // Each part is shown as soon as it is there.
+    const fetchGlobalData = async (first = false) => {
+        const jobs = [
+            api.getAttendanceStatus().then(res => {
+                if (!res.success) return;
+                setStatusData(res);
+                if (res.current_ip) setCustomIp(res.current_ip);
+            }),
+            api.getAttendanceStats().then(res => { if (res.success) setStats(keepSame(res.stats)); }),
+            api.getAttendanceDepartments().then(res => { if (res.success) setDepartments(keepSame(res.departments || [])); }),
+            api.getAttendanceCloudStatus().then(res => { if (res.success) setCloudStatus(res); })
+        ];
+        for (const result of await Promise.allSettled(first ? jobs.map(track) : jobs)) {
+            if (result.status === 'rejected') console.error('Error fetching attendance overview:', result.reason);
         }
+    };
+
+    // The bar under the tabs: how many of the page's first answers have arrived.
+    const [parts, setParts] = useState({ done: 0, total: 0 });
+    const track = job => {
+        setParts(p => (p.done < p.total ? { ...p, total: p.total + 1 } : { done: 0, total: 1 }));
+        return job.finally(() => setParts(p => ({ ...p, done: p.done + 1 })));
     };
 
     const livePollRef = useRef({});
@@ -132,22 +349,39 @@ window.Attendance = function Attendance() {
         logsDateFrom, logsDateTo, logsDept, logsSearch, logsPage, logsPerPage
     };
 
+    // The data service reports every change in the cloud ('aims:atd-rtdb-updated'), so nothing is polled.
     useEffect(() => {
-        fetchGlobalData();
-        const interval = setInterval(() => {
-            fetchGlobalData();
+        let busy = false, again = false, ended = false;
+        const refresh = async (initial = false) => {
+            if (document.hidden) return;
+            if (busy) { again = true; return; }
+            busy = true;
+            const jobs = [fetchGlobalData(initial)];
             const cur = livePollRef.current;
-            if (cur.subTab === 0 || (cur.subTab === 1 && cur.sheetViewMode === 'sheet')) {
-                fetchSheet(true);
-            } else if (cur.subTab === 2) {
-                fetchLogs(true);
+            // The filter effects below already fetch the first sheet or logs.
+            if (!initial) {
+                if (cur.subTab === 0 || (cur.subTab === 1 && cur.sheetViewMode === 'sheet')) jobs.push(fetchSheet(true));
+                else if (cur.subTab === 2) jobs.push(fetchLogs(true));
             }
-        }, 3000);
-        return () => clearInterval(interval);
+            await Promise.allSettled(jobs);
+            busy = false;
+            if (again && !ended) { again = false; refresh(); }
+        };
+        const news = () => refresh();
+        refresh(true);
+        window.addEventListener('aims:atd-rtdb-updated', news);
+        document.addEventListener('visibilitychange', news);
+        return () => {
+            ended = true;
+            window.removeEventListener('aims:atd-rtdb-updated', news);
+            document.removeEventListener('visibilitychange', news);
+        };
     }, []);
 
     // --- Fetch Attendance Sheet ---
+    const sheetRequest = useRef(0);
     const fetchSheet = async (silent = false) => {
+        const request = ++sheetRequest.current;
         if (!silent) setSheetLoading(true);
         try {
             const cur = livePollRef.current;
@@ -156,13 +390,11 @@ window.Attendance = function Attendance() {
             const dExcl = cur.excludeGeneral !== undefined ? cur.excludeGeneral : excludeGeneral;
             const depts = (dDept && dDept !== 'All') ? [dDept] : [];
             const res = await api.getAttendanceSheet(dDate, depts, dExcl);
-            if (res.success) {
-                setSheetData(res);
-            }
+            if (request === sheetRequest.current && res.success) setSheetData(keepSame(res));
         } catch (e) {
             if (!silent) console.error('Error loading attendance sheet:', e);
         } finally {
-            if (!silent) setSheetLoading(false);
+            if (request === sheetRequest.current) setSheetLoading(false);
         }
     };
 
@@ -234,13 +466,15 @@ window.Attendance = function Attendance() {
                 fetchSheet();
             }
         } else if (subTab === 0) {
-            fetchSheet();
+            track(fetchSheet());
         }
     }, [sheetDate, sheetDept, excludeGeneral, subTab, sheetViewMode]);
 
     // --- Fetch Logs ---
+    const logsRequest = useRef(0);
     const fetchLogs = async (silent = false) => {
-        if (!silent) setLogsLoading(true);
+        const request = ++logsRequest.current;
+        if (!silent) { setLogsLoading(true); setLogsPart(null); }
         try {
             const cur = livePollRef.current;
             const res = await api.getAttendanceLogs({
@@ -249,16 +483,18 @@ window.Attendance = function Attendance() {
                 department: cur.logsDept ?? logsDept,
                 search: cur.logsSearch ?? logsSearch,
                 page: (cur.logsPage ?? logsPage) + 1,
-                per_page: cur.logsPerPage ?? logsPerPage
+                per_page: cur.logsPerPage ?? logsPerPage,
+                onProgress: (done, total) => { if (total > 1 && request === logsRequest.current) setLogsPart(done / total); }
             });
-            if (res.success) {
-                setLogs(res.logs || []);
+            if (request === logsRequest.current && res.success) {
+                setLogs(keepSame(res.logs || []));
+                setLogsFirstDate(res.first_date || '');
                 setLogsTotal(res.total || 0);
             }
         } catch (e) {
             if (!silent) console.error('Error fetching logs:', e);
         } finally {
-            if (!silent) setLogsLoading(false);
+            if (request === logsRequest.current) setLogsLoading(false);
         }
     };
 
@@ -269,7 +505,9 @@ window.Attendance = function Attendance() {
     }, [subTab, logsPage, logsPerPage, logsDateFrom, logsDateTo, logsDept]);
 
     // --- Fetch Users ---
+    const usersRequest = useRef(0);
     const fetchUsers = async () => {
+        const request = ++usersRequest.current;
         setUsersLoading(true);
         try {
             const res = await api.getAttendanceUsers({
@@ -279,14 +517,14 @@ window.Attendance = function Attendance() {
                 page: usersPage + 1,
                 per_page: usersPerPage
             });
-            if (res.success) {
+            if (request === usersRequest.current && res.success) {
                 setUsers(res.users || []);
                 setUsersTotal(res.total || 0);
             }
         } catch (e) {
             console.error('Error fetching users:', e);
         } finally {
-            setUsersLoading(false);
+            if (request === usersRequest.current) setUsersLoading(false);
         }
     };
 
@@ -297,7 +535,9 @@ window.Attendance = function Attendance() {
     }, [subTab, usersPage, usersPerPage, usersDept, usersPrivilege]);
 
     // --- Fetch Backups & History ---
+    const [historyLoading, setHistoryLoading] = useState(false);
     const fetchBackupsAndHistory = async () => {
+        setHistoryLoading(true);
         try {
             const [bRes, hRes, cRes] = await Promise.all([
                 api.getAttendanceBackups(),
@@ -309,6 +549,8 @@ window.Attendance = function Attendance() {
             if (cRes.success) setCloudStatus(cRes);
         } catch (e) {
             console.error('Error fetching backups/history:', e);
+        } finally {
+            setHistoryLoading(false);
         }
     };
 
@@ -660,27 +902,103 @@ window.Attendance = function Attendance() {
         // The web app shows the group; it is set on the attendance server's page.
         if (!api.setAttendanceGender) return r.gender ? <span style={{ color: look[r.gender][1], fontWeight: 700, fontSize: 12 }}>{look[r.gender][0]}{r.gender_sure ? '' : '?'}</span> : '—';
         return (
-            <Box role="group" aria-label={`Boy or girl: ${r.name}`} sx={{ display: 'inline-flex', gap: 0.5 }}>
+            <span role="group" aria-label={`Boy or girl: ${r.name}`} style={{ whiteSpace: 'nowrap' }}>
                 {['M', 'F'].map(g => {
                     const [label, color, bg] = look[g];
                     const on = r.gender === g;
                     return (
-                        <Box
-                            key={g} component="button" type="button" aria-pressed={on && Boolean(r.gender_sure)}
+                        <button
+                            key={g} type="button" className="att-g" aria-pressed={on && Boolean(r.gender_sure)}
                             title={on && !r.gender_sure ? `${label}? Suggested from the name. Tap to confirm.` : label}
                             onClick={() => saveGender(r, on && r.gender_sure ? '' : g)}
-                            sx={{
-                                font: 'inherit', fontSize: 11, fontWeight: 700, minWidth: 42, height: 24, px: 0.75, borderRadius: '6px', cursor: 'pointer',
-                                border: `1px ${on && !r.gender_sure ? 'dashed' : 'solid'} ${on ? color : 'rgba(0,0,0,0.14)'}`,
-                                bgcolor: on && r.gender_sure ? bg : '#fff', color: on ? color : '#8a8175'
-                            }}
+                            style={on ? { color, borderColor: color, ...(r.gender_sure ? { background: bg } : { borderStyle: 'dashed' }) } : undefined}
                         >
                             {label}{on && !r.gender_sure ? '?' : ''}
-                        </Box>
+                        </button>
                     );
                 })}
-            </Box>
+            </span>
         );
+    };
+
+    const SHEET_VIEW = {
+        id: r => r.enroll_number,
+        tone: r => (isHere(r) ? '' : 'absent'),
+        cols: [
+            ['Sl No', (r, no) => <span className="att-no">{no}</span>],
+            ['Enroll #', r => mono(r.enroll_number)],
+            ['Student / Staff Name', r => <strong>{r.name}</strong>],
+            ['Batch / Dept', batchChip],
+            ['Status', r => <span className={`att-pa ${isHere(r) ? 'p' : ''}`} title={isHere(r) ? 'Present' : 'Absent'}>{isHere(r) ? 'P' : 'A'}</span>, 'c'],
+            ['First IN', r => mono(r.first_in || '—', isHere(r) ? '#059669' : '#a8a297')],
+            ['Last OUT', r => mono(r.last_out || '—', isHere(r) ? '#0369a1' : '#a8a297')],
+            ['Punches', r => mono(r.punch_count > 0 ? r.punch_count : 0), 'c'],
+            ['Boy / Girl', genderCell]
+        ],
+        card: (r, no) => (
+            <>
+                <span className="att-no">{no}</span>
+                <div className="att-main">
+                    <div className="att-name">{r.name}</div>
+                    <div className="att-sub">{batchChip(r)}<span>#{r.enroll_number}</span>{(api.setAttendanceGender || r.gender) && genderCell(r)}</div>
+                </div>
+                {isHere(r) && (
+                    <div className="att-side">
+                        <b className="att-mono">{hhmm(r.first_in)}{r.last_out && r.last_out !== r.first_in ? `–${hhmm(r.last_out)}` : ''}</b>
+                        {r.punch_count || 1} {r.punch_count > 1 ? 'punches' : 'punch'}
+                    </div>
+                )}
+                <span className={`att-pa ${isHere(r) ? 'p' : ''}`} title={isHere(r) ? 'Present' : 'Absent'}>{isHere(r) ? 'P' : 'A'}</span>
+            </>
+        )
+    };
+
+    const EXAM_VIEW = {
+        id: r => r.enroll_number,
+        min: 680,
+        cols: [
+            ['#', (r, no) => <span className="att-no">{no}</span>],
+            ['Enroll #', r => mono(r.enroll_number)],
+            ['Student Name', r => <><strong>{r.name}</strong> {r.subjects && <span className="att-chip info">{r.subjects}</span>}</>],
+            ['Batch', batchChip],
+            ['Biometric In Time', r => mono(r.first_in || '—', '#059669')],
+            ['Punches', r => mono(r.punch_count || 1), 'c'],
+            ['Exam Status', r => <span className="att-chip bad">{r.exam_status || 'Absent in Exam'}</span>, 'c'],
+            ['Discrepancy Details', r => r.reason]
+        ],
+        card: (r, no) => (
+            <>
+                <span className="att-no">{no}</span>
+                <div className="att-main">
+                    <div className="att-name">{r.name}</div>
+                    <div className="att-sub">{batchChip(r)}<span>#{r.enroll_number}</span>{r.subjects && <span className="att-chip info">{r.subjects}</span>}</div>
+                </div>
+                <div className="att-side"><b className="att-mono">{hhmm(r.first_in) || '—'}</b><span className="att-chip bad">{r.exam_status || 'Absent in Exam'}</span></div>
+            </>
+        )
+    };
+
+    const BACKUPS_VIEW = {
+        id: b => b.filename,
+        min: 560,
+        cols: [
+            ['Filename', b => mono(b.filename)],
+            ['Type', b => <span className="att-chip">{b.type}</span>],
+            ['Size', b => b.size],
+            ['Created At', b => b.created_at],
+            ['Action', b => <Button size="small" href={api.attendanceBackupUrl(b.filename)} target="_blank" startIcon={<span className="material-symbols-rounded" style={{ fontSize: 16 }}>download</span>}>Download</Button>, 'c']
+        ],
+        card: b => (
+            <>
+                <div className="att-main">
+                    <div className="att-name" style={{ fontSize: 12.5 }}>{b.filename}</div>
+                    <div className="att-sub"><span className="att-chip">{b.type}</span><span>{b.size}</span><span>{b.created_at}</span></div>
+                </div>
+                <IconButton size="small" color="primary" href={api.attendanceBackupUrl(b.filename)} target="_blank" title="Download" aria-label={`Download ${b.filename}`}>
+                    <span className="material-symbols-rounded" style={{ fontSize: 20 }}>download</span>
+                </IconButton>
+            </>
+        )
     };
 
     // Filtered Sheet Rows
@@ -721,6 +1039,16 @@ window.Attendance = function Attendance() {
             return true;
         });
     }, [examAbsenceData, sheetSearch]);
+
+    const sheetGroups = useMemo(() => splitGenders(filteredSheetRows).map((g, i, all) => ({
+        items: g.items,
+        head: all.length > 1 && `${g.label} (${g.items.length}): ${g.items.filter(isHere).length} present, ${g.items.filter(r => !isHere(r)).length} absent`
+    })), [filteredSheetRows]);
+    const examGroups = useMemo(() => [{ items: filteredExamAbsentees }], [filteredExamAbsentees]);
+    const logGroups = useMemo(() => [{ items: logs }], [logs]);
+    const userGroups = useMemo(() => [{ items: users }], [users]);
+    const backupGroups = useMemo(() => [{ items: backups }], [backups]);
+    const historyGroups = useMemo(() => [{ items: syncHistory }], [syncHistory]);
 
     // Copy Text Preview Data
     const previewStudents = useMemo(() => {
@@ -1224,7 +1552,7 @@ window.Attendance = function Attendance() {
             </Box>
 
             {/* Remote / Offline Mode Alert Banner */}
-            {!isOnline && (
+            {statusData && !isOnline && (
                 <Alert 
                     severity="info" 
                     icon={<span className="material-symbols-rounded" style={{ color: '#2563eb', fontSize: 22 }}>cloud_sync</span>}
@@ -1276,6 +1604,8 @@ window.Attendance = function Attendance() {
                 </Alert>
             )}
 
+            <style>{LIST_CSS}</style>
+
             {/* --- Navigation Tabs --- */}
             <Paper sx={{ mb: { xs: 1, sm: 3 }, borderRadius: '10px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
                 <Tabs 
@@ -1307,6 +1637,8 @@ window.Attendance = function Attendance() {
                     <Tab title="Backups & Audit" icon={<span className="material-symbols-rounded" style={{ fontSize: 19 }}>backup</span>} iconPosition="start" label="Backups & Audit" />
                 </Tabs>
             </Paper>
+
+            <LoadBar on={parts.done < parts.total} part={parts.total ? parts.done / parts.total : null} />
 
             {/* TAB 0: OVERVIEW */}
             {subTab === 0 && (
@@ -1384,6 +1716,7 @@ window.Attendance = function Attendance() {
                         </Box>
 
                         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(5, 1fr)' }, gap: { xs: 0.75, sm: 2 } }}>
+                            {!departments.length && parts.done < parts.total && [0, 1, 2, 3, 4].map(i => <div key={i} className="att-ghost" style={{ height: 84, borderRadius: 10 }} aria-hidden="true" />)}
                             {(departments || []).filter(d => d.department !== 'General').map(d => {
                                 const rate = d.total_users > 0 ? Math.round((d.present_today / d.total_users) * 100) : 0;
                                 return (
@@ -1452,7 +1785,7 @@ window.Attendance = function Attendance() {
                             </Box>
 
                             <Box sx={{ display: 'flex', flexDirection: 'column', gap: { xs: 0.5, sm: 1.25 } }}>
-                                {(!stats?.recent_punches || stats.recent_punches.length === 0) ? (
+                                {!stats ? [0, 1, 2, 3, 4].map(i => <div key={i} className="att-ghost" style={{ height: 46, borderRadius: 8 }} aria-hidden="true" />) : !stats.recent_punches?.length ? (
                                     <Typography sx={{ py: 3, textAlign: 'center', color: 'text.secondary', fontSize: 13 }}>
                                         No punch logs recorded for today yet.
                                     </Typography>
@@ -1531,7 +1864,7 @@ window.Attendance = function Attendance() {
                                     </Box>
                                     <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                                         <Typography sx={{ color: 'text.secondary', fontSize: 13 }}>Device Time:</Typography>
-                                        <Typography sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{statusData?.device?.device_time || '...'}</Typography>
+                                        <Typography sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{statusData?.device?.device_time || '—'}</Typography>
                                     </Box>
                                 </Box>
                                 <Divider sx={{ my: 2 }} />
@@ -1661,7 +1994,7 @@ window.Attendance = function Attendance() {
                     {/* Filter Controls Bar */}
                     <Box sx={{ 
                         p: { xs: 1.75, sm: 2.5 }, 
-                        mb: 3, 
+                        mb: { xs: 1, sm: 3 }, 
                         bgcolor: '#ffffff', 
                         borderRadius: '12px', 
                         border: '1px solid rgba(0,0,0,0.08)',
@@ -1815,50 +2148,50 @@ window.Attendance = function Attendance() {
                         <>
                             {sheetData && (
                                 <Box sx={{ 
-                                    p: { xs: 1.5, sm: 2 }, 
-                                    mb: 3, 
+                                    p: { xs: 1, sm: 2 }, 
+                                    mb: { xs: 1, sm: 3 }, 
                                     bgcolor: '#ffffff', 
                                     borderRadius: '10px', 
                                     border: '1px solid rgba(0,0,0,0.08)',
                                     display: { xs: 'grid', sm: 'flex' },
-                                    gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'none' },
+                                    gridTemplateColumns: { xs: 'repeat(4, 1fr)', sm: 'none' },
                                     alignItems: 'center',
                                     justifyContent: 'space-around',
                                     flexWrap: 'wrap',
-                                    gap: { xs: 1.5, sm: 2 }
+                                    gap: { xs: 0.5, sm: 2 }
                                 }}>
                                     <Box sx={{ textAlign: 'center' }}>
-                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
-                                            Total Students
+                                        <Typography sx={{ fontSize: { xs: 10, sm: 11 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
+                                            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Total </Box>Students
                                         </Typography>
-                                        <Typography sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 800, color: '#1a1714' }}>
+                                        <Typography sx={{ fontSize: { xs: 17, sm: 22 }, fontWeight: 800, color: '#1a1714' }}>
                                             {sheetData.total_students || 0}
                                         </Typography>
                                     </Box>
                                     <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
                                     <Box sx={{ textAlign: 'center' }}>
-                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
+                                        <Typography sx={{ fontSize: { xs: 10, sm: 11 }, fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
                                             Present
                                         </Typography>
-                                        <Typography sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 800, color: '#059669' }}>
+                                        <Typography sx={{ fontSize: { xs: 17, sm: 22 }, fontWeight: 800, color: '#059669' }}>
                                             {sheetData.total_present || 0}
                                         </Typography>
                                     </Box>
                                     <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
                                     <Box sx={{ textAlign: 'center' }}>
-                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>
+                                        <Typography sx={{ fontSize: { xs: 10, sm: 11 }, fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>
                                             Absent
                                         </Typography>
-                                        <Typography sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 800, color: '#dc2626' }}>
+                                        <Typography sx={{ fontSize: { xs: 17, sm: 22 }, fontWeight: 800, color: '#dc2626' }}>
                                             {sheetData.total_absent || 0}
                                         </Typography>
                                     </Box>
                                     <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
                                     <Box sx={{ textAlign: 'center' }}>
-                                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
-                                            Attendance Rate
+                                        <Typography sx={{ fontSize: { xs: 10, sm: 11 }, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
+                                            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Attendance </Box>Rate
                                         </Typography>
-                                        <Typography sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 800, color: '#0284c7' }}>
+                                        <Typography sx={{ fontSize: { xs: 17, sm: 22 }, fontWeight: 800, color: '#0284c7' }}>
                                             {sheetData.total_students > 0 ? Math.round((sheetData.total_present / sheetData.total_students) * 100) : 0}%
                                         </Typography>
                                     </Box>
@@ -1867,8 +2200,8 @@ window.Attendance = function Attendance() {
 
                             {/* PER-CLASS ATTENDANCE & QUICK COPY SECTION */}
                             {sheetData?.classes && sheetData.classes.length > 0 && (
-                                <Box sx={{ p: 2.5, mb: 3, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
-                                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1 }}>
+                                <Box sx={{ p: { xs: 1, sm: 2.5 }, mb: { xs: 1, sm: 3 }, bgcolor: '#ffffff', borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)' }}>
+                                    <Box sx={{ display: { xs: 'none', sm: 'flex' }, alignItems: 'center', justifyContent: 'space-between', mb: 2, flexWrap: 'wrap', gap: 1 }}>
                                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                                             <span className="material-symbols-rounded" style={{ fontSize: 20, color: '#059669' }}>groups</span>
                                             <Typography sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714' }}>
@@ -1877,7 +2210,7 @@ window.Attendance = function Attendance() {
                                         </Box>
                                     </Box>
 
-                                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 2 }}>
+                                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: { xs: 0.5, sm: 2 } }}>
                                         {sheetData.classes.map(c => {
                                             const presentCount = c.present_count || 0;
                                             const totalCount = c.total || 0;
@@ -1889,28 +2222,29 @@ window.Attendance = function Attendance() {
                                                 <Box 
                                                     key={c.department}
                                                     sx={{ 
-                                                        p: 2, 
+                                                        p: { xs: '5px 8px', sm: 2 },
                                                         borderRadius: '10px', 
                                                         bgcolor: isSelected ? '#f0fdf4' : '#faf9f6', 
                                                         border: `1px solid ${isSelected ? '#86efac' : 'rgba(0,0,0,0.06)'}`,
                                                         display: 'flex',
-                                                        flexDirection: 'column',
+                                                        flexDirection: { xs: 'row', sm: 'column' },
+                                                        alignItems: { xs: 'center', sm: 'stretch' },
                                                         justifyContent: 'space-between',
-                                                        gap: 1.5,
+                                                        gap: { xs: 0.75, sm: 1.5 },
                                                         transition: 'all 0.15s ease'
                                                     }}
                                                 >
-                                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                                        <Box>
+                                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: { xs: 'center', sm: 'flex-start' }, gap: 1 }}>
+                                                        <Box sx={{ display: { xs: 'flex', sm: 'block' }, alignItems: 'baseline', gap: 0.75 }}>
                                                             <Typography 
                                                                 onClick={() => setSheetDept(c.department)}
                                                                 sx={{ fontSize: 15, fontWeight: 800, color: '#1a1714', cursor: 'pointer', '&:hover': { color: '#059669' } }}
-                                                                title="Click to filter sheet by this class"
+                                                                title="Show only this class"
                                                             >
-                                                                {c.name || `Class ${c.department}`}
+                                                                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Class </Box>{c.department}
                                                             </Typography>
-                                                            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.2 }}>
-                                                                <strong>{presentCount}</strong> / {totalCount} Present ({rate}%)
+                                                            <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: { xs: 0, sm: 0.2 }, whiteSpace: 'nowrap' }}>
+                                                                <strong>{presentCount}</strong> / {totalCount}<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}> Present ({rate}%)</Box>
                                                             </Typography>
                                                         </Box>
                                                         <Chip 
@@ -1927,7 +2261,7 @@ window.Attendance = function Attendance() {
                                                     </Box>
 
                                                     {/* Quick Copy Buttons for this Class */}
-                                                    <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                                                    <Box sx={{ display: 'flex', gap: { xs: 0.5, sm: 0.75 }, flexWrap: { xs: 'nowrap', sm: 'wrap' } }}>
                                                         <Tooltip title={`Copy all ${totalCount} names in ${c.department} as 1. NAME \\n 2. NAME`}>
                                                             <Button
                                                                 size="small"
@@ -1937,16 +2271,18 @@ window.Attendance = function Attendance() {
                                                                 sx={{ 
                                                                     fontSize: 11, 
                                                                     py: 0.3, 
-                                                                    px: 1, 
+                                                                    px: { xs: 0.75, sm: 1 },
                                                                     height: 26, 
                                                                     minWidth: 0,
+                                                                    whiteSpace: 'nowrap',
+                                                                    '& .MuiButton-startIcon': { display: { xs: 'none', sm: 'inherit' } },
                                                                     borderColor: 'rgba(0,0,0,0.15)',
                                                                     color: '#334155',
                                                                     bgcolor: '#ffffff',
                                                                     '&:hover': { bgcolor: '#f1f5f9' }
                                                                 }}
                                                             >
-                                                                All ({totalCount})
+                                                                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>All {totalCount}</Box><Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>All ({totalCount})</Box>
                                                             </Button>
                                                         </Tooltip>
                                                         <Tooltip title={`Copy ${presentCount} present student names in ${c.department}`}>
@@ -1958,16 +2294,18 @@ window.Attendance = function Attendance() {
                                                                 sx={{ 
                                                                     fontSize: 11, 
                                                                     py: 0.3, 
-                                                                    px: 1, 
+                                                                    px: { xs: 0.75, sm: 1 },
                                                                     height: 26, 
                                                                     minWidth: 0,
+                                                                    whiteSpace: 'nowrap',
+                                                                    '& .MuiButton-startIcon': { display: { xs: 'none', sm: 'inherit' } },
                                                                     borderColor: '#a7f3d0',
                                                                     color: '#065f46',
                                                                     bgcolor: '#ecfdf5',
                                                                     '&:hover': { bgcolor: '#d1fae5' }
                                                                 }}
                                                             >
-                                                                Present ({presentCount})
+                                                                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>P {presentCount}</Box><Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Present ({presentCount})</Box>
                                                             </Button>
                                                         </Tooltip>
                                                         <Tooltip title={`Copy ${absentCount} absent student names in ${c.department}`}>
@@ -1979,16 +2317,18 @@ window.Attendance = function Attendance() {
                                                                 sx={{ 
                                                                     fontSize: 11, 
                                                                     py: 0.3, 
-                                                                    px: 1, 
+                                                                    px: { xs: 0.75, sm: 1 },
                                                                     height: 26, 
                                                                     minWidth: 0,
+                                                                    whiteSpace: 'nowrap',
+                                                                    '& .MuiButton-startIcon': { display: { xs: 'none', sm: 'inherit' } },
                                                                     borderColor: '#fecaca',
                                                                     color: '#991b1b',
                                                                     bgcolor: '#fef2f2',
                                                                     '&:hover': { bgcolor: '#fee2e2' }
                                                                 }}
                                                             >
-                                                                Absent ({absentCount})
+                                                                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>A {absentCount}</Box><Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>Absent ({absentCount})</Box>
                                                             </Button>
                                                         </Tooltip>
                                                     </Box>
@@ -2000,99 +2340,7 @@ window.Attendance = function Attendance() {
                             )}
 
                             <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-                                {sheetLoading ? (
-                                    <Box sx={{ p: 5, textAlign: 'center' }}>
-                                        <CircularProgress size={32} sx={{ color: '#059669' }} />
-                                        <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Loading class attendance records...</Typography>
-                                    </Box>
-                                ) : (
-                                    <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                                        <Table size="small" sx={{ minWidth: 640 }}>
-                                        <TableHead sx={{ bgcolor: '#faf9f6', '& th': { whiteSpace: 'nowrap' } }}>
-                                            <TableRow>
-                                                <TableCell sx={{ fontWeight: 800, width: 60 }}>Sl No</TableCell>
-                                                <TableCell sx={{ fontWeight: 800, width: 100 }}>Enroll #</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Student / Staff Name</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Batch / Dept</TableCell>
-                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Status</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>First IN</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Last OUT</TableCell>
-                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Punches</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Boy / Girl</TableCell>
-                                            </TableRow>
-                                        </TableHead>
-                                        <TableBody>
-                                            {filteredSheetRows.length === 0 ? (
-                                                <TableRow>
-                                                    <TableCell colSpan={9} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
-                                                        No attendance records found for this date/batch selection.
-                                                    </TableCell>
-                                                </TableRow>
-                                            ) : (
-                                                splitGenders(filteredSheetRows).map((group, gi, groups) => [
-                                                    groups.length > 1 && (
-                                                        <TableRow key={`group-${group.label}`} sx={{ bgcolor: '#f1efe9' }}>
-                                                            <TableCell colSpan={9} sx={{ fontWeight: 800, fontSize: 13, py: 0.75 }}>
-                                                                {group.label} ({group.items.length}): {group.items.filter(isHere).length} present, {group.items.filter(r => !isHere(r)).length} absent
-                                                            </TableCell>
-                                                        </TableRow>
-                                                    ),
-                                                    ...group.items.map((r, idx) => {
-                                                    const isPresent = isHere(r);
-                                                    return (
-                                                        <TableRow 
-                                                            key={r.enroll_number || idx}
-                                                            sx={{ 
-                                                                '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' },
-                                                                bgcolor: isPresent ? 'transparent' : 'rgba(239, 68, 68, 0.03)'
-                                                            }}
-                                                        >
-                                                            <TableCell sx={{ color: 'text.secondary', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
-                                                                {idx + 1}
-                                                            </TableCell>
-                                                            <TableCell sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>
-                                                                {r.enroll_number}
-                                                            </TableCell>
-                                                            <TableCell sx={{ fontWeight: 700, fontSize: 14, color: '#1a1714' }}>
-                                                                {r.name}
-                                                            </TableCell>
-                                                            <TableCell>
-                                                                <Chip label={r.department || 'General'} size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700 }} />
-                                                            </TableCell>
-                                                            <TableCell sx={{ textAlign: 'center' }}>
-                                                                <Chip 
-                                                                    label={isPresent ? 'P' : 'A'}
-                                                                    title={isPresent ? 'Present' : 'Absent'}
-                                                                    size="small"
-                                                                    sx={{
-                                                                        height: 22,
-                                                                        fontWeight: 800,
-                                                                        fontSize: 11,
-                                                                        bgcolor: isPresent ? '#16a34a' : '#dc2626',
-                                                                        color: '#ffffff',
-                                                                        minWidth: 34,
-                                                                        border: 0
-                                                                    }}
-                                                                />
-                                                            </TableCell>
-                                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, color: isPresent ? '#059669' : 'text.disabled' }}>
-                                                                {r.first_in || '—'}
-                                                            </TableCell>
-                                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, color: isPresent ? '#0369a1' : 'text.disabled' }}>
-                                                                {r.last_out || '—'}
-                                                            </TableCell>
-                                                            <TableCell sx={{ textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
-                                                                {r.punch_count > 0 ? r.punch_count : 0}
-                                                            </TableCell>
-                                                            <TableCell sx={{ whiteSpace: 'nowrap' }}>{genderCell(r)}</TableCell>
-                                                        </TableRow>
-                                                    );
-                                                })])
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                    </Box>
-                                )}
+                                <AttendanceList groups={sheetGroups} view={SHEET_VIEW} loading={sheetLoading || !sheetData} empty="No attendance records found for this date/batch selection." />
                             </Paper>
                         </>
                     )}
@@ -2100,20 +2348,10 @@ window.Attendance = function Attendance() {
                     {/* VIEW MODE 2: EXAM ABSENCE LIST (PRESENT ON BIOMETRIC, MISSING EXAM SCORE) */}
                     {sheetViewMode === 'exam_absent' && (
                         <>
-                            {/* Summary & Logic Alert */}
-                            <Alert severity="warning" sx={{ mb: 3, borderRadius: '10px', fontSize: 13, '& .MuiAlert-message': { width: '100%' } }}>
-                                <Typography sx={{ fontSize: 13.5, fontWeight: 700, mb: 0.5 }}>
-                                    Exam Absence & Discrepancy Verification
-                                </Typography>
-                                <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
-                                    Lists students who physically checked in via biometric attendance on <strong>{sheetDate}</strong>, but have <strong>no exam score entered</strong> (or marked absent/blank) in the score records. Dropped students (not present in biometric database) are automatically ignored.
-                                </Typography>
-                            </Alert>
-
                             {examAbsenceData && (
                                 <Box sx={{ 
                                     p: { xs: 1.5, sm: 2 }, 
-                                    mb: 3, 
+                                    mb: { xs: 1, sm: 3 }, 
                                     bgcolor: '#ffffff', 
                                     borderRadius: '10px', 
                                     border: '1px solid rgba(0,0,0,0.08)',
@@ -2126,7 +2364,7 @@ window.Attendance = function Attendance() {
                                 }}>
                                     <Box sx={{ textAlign: 'center' }}>
                                         <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#059669', textTransform: 'uppercase' }}>
-                                            Biometric Present
+                                            Present
                                         </Typography>
                                         <Typography sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 800, color: '#059669' }}>
                                             {examAbsenceData.total_biometric_present || 0}
@@ -2135,7 +2373,7 @@ window.Attendance = function Attendance() {
                                     <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
                                     <Box sx={{ textAlign: 'center' }}>
                                         <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#0284c7', textTransform: 'uppercase' }}>
-                                            Scores Recorded
+                                            Scored
                                         </Typography>
                                         <Typography sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 800, color: '#0284c7' }}>
                                             {examAbsenceData.total_with_score || 0}
@@ -2144,7 +2382,7 @@ window.Attendance = function Attendance() {
                                     <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
                                     <Box sx={{ textAlign: 'center' }}>
                                         <Typography sx={{ fontSize: 11, fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>
-                                            Exam Absentees / Missing
+                                            Missing
                                         </Typography>
                                         <Typography sx={{ fontSize: { xs: 20, sm: 22 }, fontWeight: 800, color: '#dc2626' }}>
                                             {examAbsenceData.total_exam_absent || 0}
@@ -2153,11 +2391,11 @@ window.Attendance = function Attendance() {
                                     <Divider orientation="vertical" flexItem sx={{ display: { xs: 'none', sm: 'block' } }} />
                                     <Box sx={{ textAlign: 'center' }}>
                                         <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase' }}>
-                                            Detected Exams
+                                            Exams
                                         </Typography>
                                         <Box sx={{ display: 'flex', gap: 0.5, justifyContent: 'center', mt: 0.5, flexWrap: 'wrap' }}>
                                             {(examAbsenceData.daily_exams || []).length === 0 ? (
-                                                <Typography sx={{ fontSize: 12, color: 'text.secondary', fontStyle: 'italic' }}>No exams found for this date</Typography>
+                                                <Typography sx={{ fontSize: 12, color: 'text.secondary', fontStyle: 'italic' }}>None</Typography>
                                             ) : (
                                                 (examAbsenceData.daily_exams || []).map(ex => (
                                                     <Chip key={ex} label={ex} size="small" sx={{ height: 20, fontSize: 10, fontWeight: 700, bgcolor: '#f1f5f9' }} />
@@ -2169,99 +2407,7 @@ window.Attendance = function Attendance() {
                             )}
 
                             <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-                                {examAbsenceLoading ? (
-                                    <Box sx={{ p: 5, textAlign: 'center' }}>
-                                        <CircularProgress size={32} sx={{ color: '#d97706' }} />
-                                        <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Comparing biometric check-ins with exam score databases...</Typography>
-                                    </Box>
-                                ) : (
-                                    <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                                        <Table size="small" sx={{ minWidth: 680 }}>
-                                        <TableHead sx={{ bgcolor: '#faf9f6', '& th': { whiteSpace: 'nowrap' } }}>
-                                            <TableRow>
-                                                <TableCell sx={{ fontWeight: 800, width: 50 }}>#</TableCell>
-                                                <TableCell sx={{ fontWeight: 800, width: 90 }}>Enroll #</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Student Name</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Batch</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Biometric In Time</TableCell>
-                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Punches</TableCell>
-                                                <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Exam Status</TableCell>
-                                                <TableCell sx={{ fontWeight: 800 }}>Discrepancy Details</TableCell>
-                                            </TableRow>
-                                        </TableHead>
-                                        <TableBody>
-                                            {filteredExamAbsentees.length === 0 ? (
-                                                <TableRow>
-                                                    <TableCell colSpan={8} sx={{ textAlign: 'center', py: 5 }}>
-                                                        <span className="material-symbols-rounded" style={{ fontSize: 36, color: '#059669', display: 'block', margin: '0 auto 8px' }}>check_circle</span>
-                                                        <Typography sx={{ fontWeight: 700, fontSize: 14, color: '#1a1714' }}>
-                                                            No Exam Absentees Detected
-                                                        </Typography>
-                                                        <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
-                                                            All students present on the biometric device have valid exam scores entered for this date.
-                                                        </Typography>
-                                                    </TableCell>
-                                                </TableRow>
-                                            ) : (
-                                                filteredExamAbsentees.map((r, idx) => (
-                                                    <TableRow 
-                                                        key={r.enroll_number || idx}
-                                                        sx={{ 
-                                                            '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' },
-                                                            bgcolor: 'rgba(245, 158, 11, 0.03)'
-                                                        }}
-                                                    >
-                                                        <TableCell sx={{ color: 'text.secondary', fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
-                                                            {idx + 1}
-                                                        </TableCell>
-                                                        <TableCell sx={{ fontWeight: 700, fontFamily: "'JetBrains Mono', monospace", fontSize: 13 }}>
-                                                            {r.enroll_number}
-                                                        </TableCell>
-                                                        <TableCell sx={{ fontWeight: 700, fontSize: 13.5, color: '#1a1714' }}>
-                                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
-                                                                <span>{r.name}</span>
-                                                                {r.subjects && (
-                                                                    <Chip 
-                                                                        label={r.subjects} 
-                                                                        size="small" 
-                                                                        sx={{ height: 18, fontSize: 9.5, fontWeight: 700, bgcolor: 'rgba(99, 102, 241, 0.1)', color: '#4338ca', border: '1px solid rgba(99, 102, 241, 0.2)' }} 
-                                                                    />
-                                                                )}
-                                                            </Box>
-                                                        </TableCell>
-                                                        <TableCell>
-                                                            <Chip label={r.department || 'General'} size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700 }} />
-                                                        </TableCell>
-                                                        <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, color: '#059669' }}>
-                                                            {r.first_in || '—'}
-                                                        </TableCell>
-                                                        <TableCell sx={{ textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
-                                                            {r.punch_count || 1}
-                                                        </TableCell>
-                                                        <TableCell sx={{ textAlign: 'center' }}>
-                                                            <Chip 
-                                                                label={r.exam_status || 'Absent in Exam'} 
-                                                                size="small"
-                                                                sx={{
-                                                                    height: 22,
-                                                                    fontWeight: 800,
-                                                                    fontSize: 10.5,
-                                                                    bgcolor: '#fef2f2',
-                                                                    color: '#b91c1c',
-                                                                    border: '1px solid #fecaca'
-                                                                }}
-                                                            />
-                                                        </TableCell>
-                                                        <TableCell sx={{ fontSize: 12.5, color: '#475569' }}>
-                                                            {r.reason}
-                                                        </TableCell>
-                                                    </TableRow>
-                                                ))
-                                            )}
-                                        </TableBody>
-                                    </Table>
-                                    </Box>
-                                )}
+                                <AttendanceList groups={examGroups} view={EXAM_VIEW} loading={examAbsenceLoading || !examAbsenceData} empty={examAbsenceData?.note || 'No exam absentees'} />
                             </Paper>
                         </>
                     )}
@@ -2273,7 +2419,7 @@ window.Attendance = function Attendance() {
                 <Box>
                     <Box sx={{ 
                         p: { xs: 1.75, sm: 2.5 }, 
-                        mb: 3, 
+                        mb: { xs: 1, sm: 3 }, 
                         bgcolor: '#ffffff', 
                         borderRadius: '12px', 
                         border: '1px solid rgba(0,0,0,0.08)',
@@ -2351,67 +2497,8 @@ window.Attendance = function Attendance() {
                     </Box>
 
                     <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-                        {logsLoading ? (
-                            <Box sx={{ p: 5, textAlign: 'center' }}>
-                                <CircularProgress size={32} sx={{ color: '#059669' }} />
-                                <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Loading punch logs...</Typography>
-                            </Box>
-                        ) : (
-                            <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                            <Table size="small" sx={{ minWidth: 620 }}>
-                                <TableHead sx={{ bgcolor: '#faf9f6', '& th': { whiteSpace: 'nowrap' } }}>
-                                    <TableRow>
-                                        <TableCell sx={{ fontWeight: 800 }}>Date</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Time</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Enroll #</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Name</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Department</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Verify Mode</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Type</TableCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {logs.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
-                                                No punch logs found matching these filters.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        logs.map((l, idx) => (
-                                            <TableRow key={l.id || idx} sx={{ '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}>
-                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, whiteSpace: 'nowrap' }}>{l.date}</TableCell>
-                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#059669', fontSize: 13, whiteSpace: 'nowrap' }}>{l.time}</TableCell>
-                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>{l.enroll_number}</TableCell>
-                                                <TableCell sx={{ fontWeight: 700, color: '#1a1714' }}>{l.user_name || '—'}</TableCell>
-                                                <TableCell><Chip label={l.department || 'General'} size="small" sx={{ height: 20, fontSize: 11 }} /></TableCell>
-                                                <TableCell>
-                                                    <Chip 
-                                                        label={l.verify_mode === 1 ? 'Fingerprint' : l.verify_mode === 2 ? 'Password' : l.verify_mode === 3 ? 'Card' : 'Auto'} 
-                                                        size="small" 
-                                                        sx={{ height: 18, fontSize: 10, bgcolor: '#f4f2ee' }} 
-                                                    />
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Chip 
-                                                        label={l.in_out_mode === 0 ? 'IN' : l.in_out_mode === 1 ? 'OUT' : 'Check'} 
-                                                        size="small" 
-                                                        sx={{ 
-                                                            height: 18, 
-                                                            fontSize: 10, 
-                                                            fontWeight: 800,
-                                                            bgcolor: l.in_out_mode === 0 ? '#d1fae5' : '#fee2e2',
-                                                            color: l.in_out_mode === 0 ? '#047857' : '#b91c1c'
-                                                        }} 
-                                                    />
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            </Box>
-                        )}
+                        <AttendanceList groups={logGroups} view={LOGS_VIEW} loading={logsLoading} part={logsPart} empty="No punch logs found matching these filters." />
+                        {logsFirstDate && <div className="att-empty" style={{ padding: '10px 16px' }}>Newest 31 days, from {logsFirstDate}</div>}
                         <TablePagination
                             component="div"
                             count={logsTotal}
@@ -2430,7 +2517,7 @@ window.Attendance = function Attendance() {
                 <Box>
                     <Box sx={{ 
                         p: { xs: 1.75, sm: 2.5 }, 
-                        mb: 3, 
+                        mb: { xs: 1, sm: 3 }, 
                         bgcolor: '#ffffff', 
                         borderRadius: '12px', 
                         border: '1px solid rgba(0,0,0,0.08)',
@@ -2491,73 +2578,7 @@ window.Attendance = function Attendance() {
                     </Box>
 
                     <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-                        {usersLoading ? (
-                            <Box sx={{ p: 5, textAlign: 'center' }}>
-                                <CircularProgress size={32} sx={{ color: '#059669' }} />
-                                <Typography sx={{ mt: 1.5, fontSize: 13, color: 'text.secondary' }}>Loading enrolled users...</Typography>
-                            </Box>
-                        ) : (
-                            <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                            <Table size="small" sx={{ minWidth: 640 }}>
-                                <TableHead sx={{ bgcolor: '#faf9f6', '& th': { whiteSpace: 'nowrap' } }}>
-                                    <TableRow>
-                                        <TableCell sx={{ fontWeight: 800 }}>Enroll #</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Name</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Department / Batch</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Designation</TableCell>
-                                        <TableCell sx={{ fontWeight: 800 }}>Card / RFID #</TableCell>
-                                        <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Role</TableCell>
-                                        <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Total Punches</TableCell>
-                                    </TableRow>
-                                </TableHead>
-                                <TableBody>
-                                    {users.length === 0 ? (
-                                        <TableRow>
-                                            <TableCell colSpan={7} sx={{ textAlign: 'center', py: 4, color: 'text.secondary' }}>
-                                                No users enrolled matching this search.
-                                            </TableCell>
-                                        </TableRow>
-                                    ) : (
-                                        users.map((u, idx) => (
-                                            <TableRow key={u.enroll_number || idx} sx={{ '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}>
-                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
-                                                    {u.enroll_number}
-                                                </TableCell>
-                                                <TableCell sx={{ fontWeight: 700, color: '#1a1714' }}>
-                                                    {u.name || '—'}
-                                                </TableCell>
-                                                <TableCell>
-                                                    <Chip label={u.department || 'General'} size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700 }} />
-                                                </TableCell>
-                                                <TableCell sx={{ fontSize: 13, color: 'text.secondary' }}>
-                                                    {u.designation || '—'}
-                                                </TableCell>
-                                                <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
-                                                    {u.card_number || '—'}
-                                                </TableCell>
-                                                <TableCell sx={{ textAlign: 'center' }}>
-                                                    <Chip 
-                                                        label={u.privilege === 3 ? 'Admin' : 'User'} 
-                                                        size="small" 
-                                                        sx={{ 
-                                                            height: 18, 
-                                                            fontSize: 10, 
-                                                            fontWeight: 700,
-                                                            bgcolor: u.privilege === 3 ? '#fef3c7' : '#f3f4f6',
-                                                            color: u.privilege === 3 ? '#b45309' : '#374151'
-                                                        }} 
-                                                    />
-                                                </TableCell>
-                                                <TableCell sx={{ textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontWeight: 700 }}>
-                                                    {u.total_punches || 0}
-                                                </TableCell>
-                                            </TableRow>
-                                        ))
-                                    )}
-                                </TableBody>
-                            </Table>
-                            </Box>
-                        )}
+                        <AttendanceList groups={userGroups} view={USERS_VIEW} loading={usersLoading} empty="No users enrolled matching this search." />
                         <TablePagination
                             component="div"
                             count={usersTotal}
@@ -2708,49 +2729,7 @@ window.Attendance = function Attendance() {
                     </Box>
 
                     <Paper sx={{ mb: 4, borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-                        <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                        <Table size="small" sx={{ minWidth: 560 }}>
-                            <TableHead sx={{ bgcolor: '#faf9f6' }}>
-                                <TableRow>
-                                    <TableCell sx={{ fontWeight: 800 }}>Filename</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Type</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Size</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Created At</TableCell>
-                                    <TableCell sx={{ fontWeight: 800, textAlign: 'center' }}>Action</TableCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {backups.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan={5} sx={{ textAlign: { xs: 'left', sm: 'center' }, py: 3, color: 'text.secondary' }}>
-                                            No backup snapshots found. Click "Create Backup Now" to generate one.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    backups.map((b, idx) => (
-                                        <TableRow key={b.filename || idx} sx={{ '&:hover': { bgcolor: 'rgba(0,0,0,0.02)' } }}>
-                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 600, fontSize: 13 }}>
-                                                {b.filename}
-                                            </TableCell>
-                                            <TableCell><Chip label={b.type} size="small" sx={{ height: 20, fontSize: 11 }} /></TableCell>
-                                            <TableCell sx={{ fontSize: 13 }}>{b.size}</TableCell>
-                                            <TableCell sx={{ fontSize: 13, color: 'text.secondary' }}>{b.created_at}</TableCell>
-                                            <TableCell sx={{ textAlign: 'center' }}>
-                                                <Button 
-                                                    size="small" 
-                                                    href={`/api/attendance/backups/download/${b.filename}`}
-                                                    target="_blank"
-                                                    startIcon={<span className="material-symbols-rounded" style={{ fontSize: 16 }}>download</span>}
-                                                >
-                                                    Download
-                                                </Button>
-                                            </TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                        </Box>
+                        <AttendanceList groups={backupGroups} view={BACKUPS_VIEW} loading={historyLoading} empty="No backup snapshots found." />
                     </Paper>
 
                     {/* Sync Audit History */}
@@ -2758,54 +2737,7 @@ window.Attendance = function Attendance() {
                         Hardware Sync History (Audit Log)
                     </Typography>
                     <Paper sx={{ borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', overflow: 'hidden' }}>
-                        <Box sx={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
-                        <Table size="small" sx={{ minWidth: 620 }}>
-                            <TableHead sx={{ bgcolor: '#faf9f6' }}>
-                                <TableRow>
-                                    <TableCell sx={{ fontWeight: 800 }}>Timestamp</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Trigger</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Status</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Users Synced</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Logs Synced</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>New Added</TableCell>
-                                    <TableCell sx={{ fontWeight: 800 }}>Duration</TableCell>
-                                </TableRow>
-                            </TableHead>
-                            <TableBody>
-                                {syncHistory.length === 0 ? (
-                                    <TableRow>
-                                        <TableCell colSpan={7} sx={{ textAlign: { xs: 'left', sm: 'center' }, py: 3, color: 'text.secondary' }}>
-                                            No sync attempts recorded yet.
-                                        </TableCell>
-                                    </TableRow>
-                                ) : (
-                                    syncHistory.map((h, idx) => (
-                                        <TableRow key={h.id || idx}>
-                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{h.timestamp}</TableCell>
-                                            <TableCell><Chip label={h.trigger_type || 'auto'} size="small" sx={{ height: 18, fontSize: 10 }} /></TableCell>
-                                            <TableCell>
-                                                <Chip 
-                                                    label={h.status} 
-                                                    size="small" 
-                                                    sx={{ 
-                                                        height: 18, 
-                                                        fontSize: 10, 
-                                                        fontWeight: 800,
-                                                        bgcolor: h.status === 'success' ? '#d1fae5' : '#fee2e2',
-                                                        color: h.status === 'success' ? '#047857' : '#b91c1c'
-                                                    }} 
-                                                />
-                                            </TableCell>
-                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace" }}>{h.users_synced}</TableCell>
-                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace" }}>{h.logs_synced}</TableCell>
-                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontWeight: 700, color: '#059669' }}>+{h.new_logs_added}</TableCell>
-                                            <TableCell sx={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>{h.duration_ms} ms</TableCell>
-                                        </TableRow>
-                                    ))
-                                )}
-                            </TableBody>
-                        </Table>
-                        </Box>
+                        <AttendanceList groups={historyGroups} view={HISTORY_VIEW} loading={historyLoading} empty="No sync attempts recorded yet." />
                     </Paper>
                 </Box>
             )}

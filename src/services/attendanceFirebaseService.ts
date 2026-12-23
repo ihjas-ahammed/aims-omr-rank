@@ -1,6 +1,6 @@
 import { ref, get, onValue } from 'firebase/database';
 import { rtdb } from './firebaseService';
-import { ensureScorecardsRealtimeSync } from './scorecardsFirebaseService';
+import { examDate, scorecardsApi } from './scorecardsFirebaseService';
 
 const LS_ATD = {
   USERS: 'aims_atd_cache_users_v1',
@@ -31,69 +31,98 @@ let atdLiveTodayCache: Record<string, any> = readLs(LS_ATD.LIVE_TODAY, {});
 let atdMetadataCache: Record<string, any> = readLs(LS_ATD.METADATA, {});
 const atdDailyCache: Record<string, Record<string, any>> = {};
 
-let atdListenersStarted = false;
-let atdInitPromise: Promise<void> | null = null;
-
 function notifyAtdUpdated(scope: string) {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('aims:atd-rtdb-updated', { detail: { scope } }));
   }
 }
 
-export function ensureAttendanceRealtimeSync(): Promise<void> {
-  if (!rtdb) return Promise.resolve();
-  if (!atdListenersStarted) {
-    atdListenersStarted = true;
-    onValue(ref(rtdb, 'attendance/users'), (snap) => {
-      atdUsersCache = snap.val() || {};
-      writeLs(LS_ATD.USERS, atdUsersCache);
-      notifyAtdUpdated('users');
-    });
-    onValue(ref(rtdb, 'attendance/live_today'), (snap) => {
-      atdLiveTodayCache = snap.val() || {};
-      writeLs(LS_ATD.LIVE_TODAY, atdLiveTodayCache);
-      notifyAtdUpdated('live_today');
-    });
-    onValue(ref(rtdb, 'attendance/metadata'), (snap) => {
-      atdMetadataCache = snap.val() || {};
-      writeLs(LS_ATD.METADATA, atdMetadataCache);
-      notifyAtdUpdated('metadata');
-    });
-  }
-
-  if (Object.keys(atdUsersCache).length > 0 && Object.keys(atdMetadataCache).length > 0) {
-    return Promise.resolve();
-  }
-  if (!atdInitPromise) {
-    atdInitPromise = Promise.all([
-      get(ref(rtdb, 'attendance/users')).then((s) => { atdUsersCache = s.val() || {}; writeLs(LS_ATD.USERS, atdUsersCache); }),
-      get(ref(rtdb, 'attendance/live_today')).then((s) => { atdLiveTodayCache = s.val() || {}; writeLs(LS_ATD.LIVE_TODAY, atdLiveTodayCache); }),
-      get(ref(rtdb, 'attendance/metadata')).then((s) => { atdMetadataCache = s.val() || {}; writeLs(LS_ATD.METADATA, atdMetadataCache); }),
-    ]).then(() => {
-      notifyAtdUpdated('all');
-    }).catch(() => {});
-  }
-  return atdInitPromise;
+/** YYYY-MM-DD in local time. toISOString() is UTC, which is the day before until 05:30 in India. */
+function localDate(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+// Each part of the data loads on its own, so the page shows a part as soon as it is there. A part
+// with a saved copy is ready at once; the listener then replaces the copy and reports the change.
+const watched: Record<string, Promise<void>> = {};
+
+function watch(path: string, scope: string, hasCopy: boolean, store: (val: any) => void): Promise<void> {
+  if (!rtdb) return Promise.resolve();
+  if (!watched[path]) {
+    watched[path] = new Promise<void>((resolve) => {
+      if (hasCopy) resolve();
+      // Without a connection the page still opens; the listener fills it in later.
+      setTimeout(resolve, 10000);
+      onValue(ref(rtdb!, path), (snap) => {
+        store(snap.val() || {});
+        resolve();
+        notifyAtdUpdated(scope);
+      }, () => resolve());
+    });
+  }
+  return watched[path];
+}
+
+const watchUsers = () => watch('attendance/users', 'users', Object.keys(atdUsersCache).length > 0, (v) => {
+  atdUsersCache = v;
+  writeLs(LS_ATD.USERS, v);
+});
+const watchLiveToday = () => watch('attendance/live_today', 'live_today', Object.keys(atdLiveTodayCache).length > 0, (v) => {
+  atdLiveTodayCache = v;
+  writeLs(LS_ATD.LIVE_TODAY, v);
+});
+const watchMetadata = () => watch('attendance/metadata', 'metadata', Object.keys(atdMetadataCache).length > 0, (v) => {
+  atdMetadataCache = v;
+  writeLs(LS_ATD.METADATA, v);
+});
+
+export function ensureAttendanceRealtimeSync(): Promise<void> {
+  return Promise.all([watchMetadata(), watchLiveToday(), watchUsers()]).then(() => undefined);
+}
+
+/** Saves one day and keeps only the newest seven, so the browser's storage does not fill up. */
+function saveDaily(date: string, val: Record<string, any>): void {
+  writeLs(LS_ATD.DAILY_PREFIX + date, val);
+  try {
+    Object.keys(localStorage).filter((k) => k.startsWith(LS_ATD.DAILY_PREFIX)).sort().slice(0, -7)
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // storage is not available
+  }
+}
+
+const dailyLoads: Record<string, Promise<Record<string, any>>> = {};
 
 async function getDailyMap(dateStr: string): Promise<Record<string, any>> {
-  const cleanDate = dateStr || new Date().toISOString().split('T')[0];
-  if (atdDailyCache[cleanDate]) return atdDailyCache[cleanDate];
-  const cached = readLs<Record<string, any> | null>(LS_ATD.DAILY_PREFIX + cleanDate, null);
-  if (cached && !rtdb) return cached;
-  if (rtdb) {
-    try {
-      const snap = await get(ref(rtdb, `attendance/daily/${cleanDate}`));
-      const val = snap.val() || {};
-      atdDailyCache[cleanDate] = val;
-      writeLs(LS_ATD.DAILY_PREFIX + cleanDate, val);
-      return val;
-    } catch {
-      return cached || {};
+  const date = dateStr || localDate();
+  if (date === localDate() && rtdb) {
+    // Today changes with every punch, so it is watched, not read once.
+    if (!atdDailyCache[date]) {
+      const copy = readLs<Record<string, any> | null>(LS_ATD.DAILY_PREFIX + date, null);
+      if (copy) atdDailyCache[date] = copy;
     }
+    await watch(`attendance/daily/${date}`, 'daily', Boolean(atdDailyCache[date]), (v) => {
+      atdDailyCache[date] = v;
+      saveDaily(date, v);
+    });
+    return atdDailyCache[date] || {};
   }
-  return cached || {};
+  if (atdDailyCache[date]) return atdDailyCache[date];
+  const copy = () => readLs<Record<string, any>>(LS_ATD.DAILY_PREFIX + date, {});
+  if (!rtdb) return copy();
+  if (!dailyLoads[date]) {
+    dailyLoads[date] = get(ref(rtdb, `attendance/daily/${date}`)).then((snap) => {
+      atdDailyCache[date] = snap.val() || {};
+      saveDaily(date, atdDailyCache[date]);
+      return atdDailyCache[date];
+    }).catch(copy).finally(() => { delete dailyLoads[date]; });
+  }
+  return dailyLoads[date];
 }
+
+const isGeneral = (dept: unknown) => (String(dept || '').trim() || 'General').toLowerCase() === 'general';
+const punchTimes = (rec: any): string[] =>
+  (Array.isArray(rec?.punches) && rec.punches.length > 0 ? rec.punches : [rec?.first_punch]).filter(Boolean);
 
 function getActiveUsersList() {
   return Object.values(atdUsersCache || {}).filter(
@@ -103,95 +132,74 @@ function getActiveUsersList() {
 
 export const attendanceFirebaseApi = {
   async getAttendanceStatus() {
-    await ensureAttendanceRealtimeSync();
+    await watchMetadata();
     const meta = atdMetadataCache || {};
     return {
       success: true,
       connected: meta.device_status === 'online',
       device_status: meta.device_status || 'online',
       current_ip: meta.device_ip || '192.168.1.201',
+      device: { model: meta.device_model, serial_number: meta.device_serial, firmware_version: meta.firmware },
       device_model: meta.device_model || 'ZKTeco',
       device_serial: meta.device_serial || '',
       firmware: meta.firmware || '',
       last_sync: meta.last_sync || meta.cloud_synced_at || '',
       total_logs: meta.total_logs || 0,
-      total_users: meta.total_users || getActiveUsersList().length,
+      total_users: meta.total_users || 0,
     };
   },
 
+  /** Counts like the server (database.py get_dashboard_stats): General is left out unless it is asked for. */
   async getAttendanceStats(department = '') {
-    await ensureAttendanceRealtimeSync();
+    const [, , , dailyMap] = await Promise.all([watchUsers(), watchLiveToday(), watchMetadata(), getDailyMap(localDate())]);
+    const today = localDate();
     const lt = atdLiveTodayCache || {};
-    const meta = atdMetadataCache || {};
-    const users = getActiveUsersList().filter(
-      (u: any) => !department || String(u.department || '').toUpperCase() === department.toUpperCase()
-    );
-    const recent = Array.isArray(lt.recent_punches) ? lt.recent_punches : [];
-    const filteredRecent = (department
-      ? recent.filter((p: any) => String(p.department || '').toUpperCase() === department.toUpperCase())
-      : recent
-    ).map((p: any) => {
-      const userObj = atdUsersCache[String(p.enroll_number || '')];
-      const resolvedName = p.user_name || p.name || userObj?.name || '';
+    const wanted = (dept: unknown) => (department
+      ? String(dept || '').toUpperCase() === department.toUpperCase()
+      : !isGeneral(dept));
+    const users = getActiveUsersList().filter((u: any) => wanted(u.department));
+    const punches = users.map((u: any) => punchTimes(dailyMap[String(u.enroll_number || '')]).length);
+    const recent = (Array.isArray(lt.recent_punches) ? lt.recent_punches : []).map((p: any) => {
+      const user = atdUsersCache[String(p.enroll_number || '')];
+      const name = user?.name || p.user_name || p.name || '';
       return {
         ...p,
-        user_name: resolvedName,
-        name: resolvedName,
+        user_name: name,
+        name,
         date: p.date || lt.date || (p.timestamp ? String(p.timestamp).split(' ')[0] : ''),
-        department: p.department || userObj?.department || 'General',
+        department: user?.department || p.department || 'General',
       };
-    });
+    }).filter((p: any) => wanted(p.department));
     return {
       success: true,
       stats: {
-        total_users: department ? users.length : (lt.total_users || users.length),
-        today_present: lt.total_present || 0,
-        today_punches: filteredRecent.length,
-        total_logs: meta.total_logs || 0,
-        recent_punches: filteredRecent,
-        date: lt.date || new Date().toISOString().split('T')[0],
+        total_users: users.length,
+        today_present: punches.filter((n) => n > 0).length,
+        today_punches: punches.reduce((sum, n) => sum + n, 0),
+        total_logs: atdMetadataCache?.total_logs || 0,
+        recent_punches: recent.slice(0, 10),
+        today_date: today,
       },
     };
   },
 
   async getAttendanceDepartments() {
-    await ensureAttendanceRealtimeSync();
-    const lt = atdLiveTodayCache || {};
-    const todayStr = new Date().toISOString().split('T')[0];
-    const dailyMap = lt.date === todayStr ? await getDailyMap(todayStr) : {};
-    const users = getActiveUsersList();
+    const [, dailyMap] = await Promise.all([watchUsers(), getDailyMap(localDate())]);
     const byDept = new Map<string, { department: string; total_users: number; present_today: number }>();
-
-    for (const u of users) {
-      const dept = String(u.department || 'General').trim() || 'General';
-      if (!byDept.has(dept)) {
-        byDept.set(dept, { department: dept, total_users: 0, present_today: 0 });
-      }
-      const entry = byDept.get(dept)!;
+    for (const u of getActiveUsersList()) {
+      if (isGeneral(u.department)) continue;
+      const dept = String(u.department).trim();
+      const entry = byDept.get(dept) || { department: dept, total_users: 0, present_today: 0 };
       entry.total_users += 1;
-      const enroll = String(u.enroll_number || '');
-      if (dailyMap[enroll] && String(dailyMap[enroll].status || '').toLowerCase() === 'present') {
-        entry.present_today += 1;
-      }
+      if (punchTimes(dailyMap[String(u.enroll_number || '')]).length > 0) entry.present_today += 1;
+      byDept.set(dept, entry);
     }
-
-    // Fallback to live_today.departments if dailyMap not yet populated
-    if (lt.departments && typeof lt.departments === 'object') {
-      for (const [dept, val] of Object.entries<any>(lt.departments)) {
-        if (byDept.has(dept) && byDept.get(dept)!.present_today === 0) {
-          byDept.get(dept)!.present_today = typeof val === 'number' ? val : (val?.present || 0);
-        }
-      }
-    }
-
-    const list = Array.from(byDept.values()).sort((a, b) => a.department.localeCompare(b.department));
-    return { success: true, departments: list };
+    return { success: true, departments: Array.from(byDept.values()).sort((a, b) => a.department.localeCompare(b.department)) };
   },
 
   async getAttendanceSheet(date = '', departments: string[] = [], excludeGeneral = true) {
-    await ensureAttendanceRealtimeSync();
-    const targetDate = date || new Date().toISOString().split('T')[0];
-    const dailyMap = await getDailyMap(targetDate);
+    const targetDate = date || localDate();
+    const [, dailyMap] = await Promise.all([watchUsers(), getDailyMap(targetDate)]); // both load at the same time
     const deptFilter = new Set(departments.map((d) => d.toUpperCase()));
 
     const users = getActiveUsersList().filter((u: any) => {
@@ -310,44 +318,51 @@ export const attendanceFirebaseApi = {
   },
 
   async getAttendanceLogs(params: any = {}) {
-    await ensureAttendanceRealtimeSync();
-    const dateFrom = params.date_from || new Date().toISOString().split('T')[0];
+    const dateFrom = params.date_from || localDate();
     const dateTo = params.date_to || dateFrom;
     const dept = String(params.department || '').trim().toUpperCase();
     const search = String(params.search || '').trim().toLowerCase();
     const page = Number(params.page || 1);
     const perPage = Number(params.per_page || 50);
 
-    // Collect daily maps for dates between dateFrom and dateTo (up to 14 days for fast client query)
+    // Each day is one read, so a long range shows its newest 31 days (first_date tells the page).
     const dates: string[] = [];
-    const start = new Date(dateFrom + 'T00:00:00');
-    const end = new Date(dateTo + 'T00:00:00');
-    for (let d = new Date(start); d <= end && dates.length < 14; d.setDate(d.getDate() + 1)) {
-      dates.push(d.toISOString().split('T')[0]);
-    }
-    if (dates.length === 0) dates.push(dateFrom);
+    const first = new Date(dateFrom + 'T00:00:00');
+    const d = new Date(dateTo + 'T00:00:00');
+    for (; d >= first && dates.length < 31; d.setDate(d.getDate() - 1)) dates.push(localDate(d));
+    const cutOff = d >= first;
+
+    let done = 0;
+    const [days] = await Promise.all([
+      Promise.all(dates.map(async (day) => {
+        const map = await getDailyMap(day);
+        done += 1;
+        params.onProgress?.(done, dates.length);
+        return [day, map] as const;
+      })),
+      watchUsers(),
+    ]);
 
     const logs: any[] = [];
-    for (const dStr of dates) {
-      const dailyMap = await getDailyMap(dStr);
-      for (const rec of Object.values<any>(dailyMap)) {
+    for (const [day, map] of days) {
+      for (const [key, rec] of Object.entries<any>(map)) {
         if (!rec || typeof rec !== 'object') continue;
-        const rDept = String(rec.department || 'General').toUpperCase();
-        if (dept && rDept !== dept) continue;
-        const rName = String(rec.name || '').toLowerCase();
-        const rEnroll = String(rec.enroll_number || '').toLowerCase();
-        if (search && !rName.includes(search) && !rEnroll.includes(search)) continue;
-        const punches = Array.isArray(rec.punches) && rec.punches.length > 0 ? rec.punches : [rec.first_punch || ''];
-        for (const t of punches) {
-          if (!t) continue;
+        const enroll = String(rec.enroll_number || key);
+        const user = atdUsersCache[enroll];
+        const name = user?.name || rec.name || '';
+        const department = user?.department || rec.department || 'General';
+        if (dept && department.toUpperCase() !== dept) continue;
+        if (search && ![enroll, name, department].some((v) => String(v).toLowerCase().includes(search))) continue;
+        for (const t of punchTimes(rec)) {
           logs.push({
-            enroll_number: rec.enroll_number,
-            user_name: rec.name,
-            name: rec.name,
-            department: rec.department || 'General',
-            date: dStr,
+            id: `${day} ${t} ${enroll}`,
+            enroll_number: enroll,
+            user_name: name,
+            name,
+            department,
+            date: day,
             time: t,
-            timestamp: `${dStr} ${t}`,
+            timestamp: `${day} ${t}`,
             verify_mode: 1,
             in_out_mode: 0,
           });
@@ -355,14 +370,18 @@ export const attendanceFirebaseApi = {
       }
     }
 
-    logs.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
-    const total = logs.length;
+    logs.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     const startIdx = (page - 1) * perPage;
-    return { success: true, logs: logs.slice(startIdx, startIdx + perPage), total };
+    return {
+      success: true,
+      logs: logs.slice(startIdx, startIdx + perPage),
+      total: logs.length,
+      first_date: cutOff ? dates[dates.length - 1] : '',
+    };
   },
 
   async getAttendanceUsers(params: any = {}) {
-    await ensureAttendanceRealtimeSync();
+    await watchUsers();
     const search = String(params.search || '').trim().toLowerCase();
     const dept = String(params.department || '').trim().toUpperCase();
     const privilege = params.privilege;
@@ -386,43 +405,87 @@ export const attendanceFirebaseApi = {
     return { success: true, users: list.slice(startIdx, startIdx + perPage), total };
   },
 
+  /** The same rules as the server (database.py get_exam_absence_report): an exam counts once a mark is entered in that class file. */
   async getAttendanceExamAbsentees(date = '', departments: string[] = []) {
-    await Promise.all([ensureAttendanceRealtimeSync(), ensureScorecardsRealtimeSync()]);
-    const targetDate = date || new Date().toISOString().split('T')[0];
-    const sheet = await this.getAttendanceSheet(targetDate, departments, true);
-    const present = (sheet.attendance || []).filter((s: any) => s.status === 'Present');
-    const [, mm, dd] = targetDate.split('-');
-    const dateKey = `${dd}-${mm}`;
+    const targetDate = date || localDate();
+    const [sheet, { files }, improvement] = await Promise.all([
+      this.getAttendanceSheet(targetDate, departments, true),
+      scorecardsApi.getFiles(),
+      scorecardsApi.getImprovementStudents(),
+    ]);
+    const [year, month, day] = targetDate.split('-').map(Number);
+    const tables = await Promise.all(files.map(async (file) => ({
+      file, base: file.replace(/\.csv$/i, '').split('_')[0].toUpperCase(), ...(await scorecardsApi.getCSVData(file)),
+    })));
+    const isMark = (v: string) => Boolean(v) && !['-', 'A', 'AB', 'ABSENT', 'N/A', 'NA'].includes(v.toUpperCase());
+    const takes = (name: string, base: string, header: string) => {
+      if (!/^[#^]/.test(header)) return true;
+      const student: any = improvement.students.find((x: any) => String(x.class || '').toUpperCase() === base
+        && String(x.clean_name || '').toUpperCase() === name.trim().toUpperCase());
+      const letters = header.split(' ')[1] || '';
+      return (student?.subjects || []).some((x: string) => x.toUpperCase() !== 'CS' && letters.includes(x[0].toUpperCase()));
+    };
 
-    const rawStudents = JSON.parse(localStorage.getItem('aims_sc_cache_students_v1') || '{}');
-    const dailyExamsSet = new Set<string>();
-    const scoredNames = new Set<string>();
-
-    for (const sData of Object.values<any>(rawStudents || {})) {
-      if (!sData || typeof sData !== 'object') continue;
-      const results = sData.exam_results || {};
-      for (const [docId, info] of Object.entries<any>(results)) {
-        if (docId.startsWith(dateKey) && info && info.score !== undefined && info.score !== null && info.score !== '') {
-          dailyExamsSet.add(String(info.subject || docId));
-          scoredNames.add(String(sData.name || '').trim().toUpperCase());
-        }
+    const exams = new Set<string>();
+    const deptExams: Record<string, Set<string>> = {};
+    // Attendance number -> every exam of the day in the student's files: header -> what is in the cell
+    const roster: Record<string, Map<string, string>> = {};
+    for (const { base, headers, rows, attendance_matches } of tables) {
+      const cols = headers.map((h, i) => [h, i] as const).filter(([h, i]) => {
+        const m = i > 2 && h.match(/^[*#^]*\s*(\d{1,2})\/(\d{1,2})/);
+        return m && Number(m[1]) === day && Number(m[2]) === month
+          && examDate(day, month).getFullYear() === year && rows.some((row) => isMark(row[i]));
+      });
+      for (const [h] of cols) {
+        exams.add(h);
+        (deptExams[base] ||= new Set()).add(h);
       }
+      rows.forEach((row, n) => {
+        const enroll = attendance_matches[n]?.enroll;
+        if (!enroll) return;
+        const cells = (roster[enroll] ||= new Map());
+        for (const [h, i] of cols) if ((isMark(row[i]) || takes(row[1], base, h)) && !isMark(cells.get(h) || '')) cells.set(h, row[i]);
+      });
     }
 
-    const absentees = present.filter((p: any) => !scoredNames.has(String(p.name || '').trim().toUpperCase()));
+    const present = sheet.attendance.filter((s: any) => s.is_present);
+    const absentees: any[] = [];
+    let scored = 0;
+    for (const s of present) {
+      const dept = deptExams[String(s.department).toUpperCase()];
+      if (!dept) continue;
+      const cells = roster[s.enroll_number];
+      if (cells && cells.size === 0) continue; // no exam in this student's section
+      const blank = cells ? [...cells].filter(([, v]) => !isMark(v)) : [];
+      if (cells && blank.length === 0) {
+        scored += 1;
+        continue;
+      }
+      absentees.push({
+        ...s,
+        exams: blank.map(([h]) => h),
+        exam_status: !cells ? 'No Score Entry' : blank.some(([, v]) => v) ? 'Marked Absent (AB)' : 'Blank / Unentered',
+        reason: cells
+          ? `Present on biometric, score absent for ${blank.map(([h]) => h).join(', ')}`
+          : 'Present on biometric, but no exam score entry found',
+      });
+    }
     return {
       success: true,
       date: targetDate,
-      daily_exams: Array.from(dailyExamsSet),
-      total_biometric_present: present.length,
-      total_with_score: present.length - absentees.length,
+      daily_exams: Array.from(exams),
+      total_biometric_present: exams.size > 0 ? scored + absentees.length : present.length,
+      total_with_score: scored,
       total_exam_absent: absentees.length,
       absentees,
+      // The subjects each student takes in improvement exams are saved only on the server.
+      note: improvement.students.length === 0 && [...exams].some((h) => /^[#^]/.test(h))
+        ? 'Improvement exam: missing students are listed only on the attendance server.' : '',
     };
   },
 
   async getAttendanceCloudStatus() {
-    await ensureAttendanceRealtimeSync();
+    await watchMetadata();
     const meta = atdMetadataCache || {};
     return {
       success: true,
@@ -465,20 +528,23 @@ export const attendanceFirebaseApi = {
   async getAttendanceSyncHistory() {
     return { success: true, history: [] };
   },
+  async createAttendanceBackup() {
+    return { success: false, message: '', error: 'Backups are made on the local AIMS Attendance server.' };
+  },
   async syncAttendanceDevice() {
-    return { success: false, message: 'Direct ZKTeco hardware sync runs on the local AIMS Attendance server.' };
+    return { success: false, message: 'Direct ZKTeco hardware sync runs on the local AIMS Attendance server.', error: 'Direct ZKTeco hardware sync runs on the local AIMS Attendance server.' };
   },
   async scanAttendanceDevice() {
-    return { success: false, devices: [], message: 'Network scan requires the local AIMS Attendance server.' };
+    return { success: false, devices: [], message: 'Network scan requires the local AIMS Attendance server.', error: 'Network scan requires the local AIMS Attendance server.' };
   },
   async setAttendanceDeviceIp() {
-    return { success: false, message: 'Device IP config requires the local AIMS Attendance server.' };
+    return { success: false, message: 'Device IP config requires the local AIMS Attendance server.', error: 'Device IP config requires the local AIMS Attendance server.' };
   },
   async syncAttendanceEmployees() {
-    return { success: false, message: 'SmartOffice MDB sync runs on the local AIMS Attendance server.' };
+    return { success: false, message: 'SmartOffice MDB sync runs on the local AIMS Attendance server.', error: 'SmartOffice MDB sync runs on the local AIMS Attendance server.' };
   },
   async importAttendanceOldData() {
-    return { success: false, message: 'Historical MDB import runs on the local AIMS Attendance server.' };
+    return { success: false, message: 'Historical MDB import runs on the local AIMS Attendance server.', error: 'Historical MDB import runs on the local AIMS Attendance server.' };
   },
   async startAttendanceLifetimeCloudSync() {
     return { success: true, message: 'Lifetime logs are already synced in Firebase RTDB.' };
