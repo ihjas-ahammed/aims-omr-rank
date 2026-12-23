@@ -177,6 +177,7 @@
     const TICK_ALL = 'M2 12.5l4.5 4.5L16 7M12 16.5l.5.5L22 7';
     const SEARCH = 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16.2 16.2L20.5 20.5';
     const CLOSE = 'M6 6l12 12M18 6L6 18';
+    const SEND = 'M21 3L10 14M21 3l-7 18-4-7-7-4z';
     const DOWN = 'M6 9l6 6 6-6';
     const BACK = 'M15 5l-7 7 7 7';
 
@@ -633,14 +634,18 @@
         return p;
     }
 
+    // One letter on each key, or the next two when they still fit: at most two rows of letters give at most four rows of pairs.
+    function nextKeys(starts, prefix) {
+        const rest = starts.filter((n) => n.startsWith(prefix) && n.length > prefix.length).map((n) => n.slice(prefix.length));
+        const keys = (size) => [...new Set(rest.map((n) => n.slice(0, size)))].sort();
+        const pairs = keys(2);
+        return keys(1).length <= 12 && pairs.length <= 24 ? pairs : keys(1);
+    }
+
     function LetterPicker({ students, path, onPath }) {
         const prefix = path.length ? path[path.length - 1] : '';
         const starts = students.flatMap((s) => s.starts);
-        const next = {};
-        students.forEach((s) => {
-            const letters = s.starts.filter((n) => n.startsWith(prefix) && n.length > prefix.length).map((n) => n[prefix.length]);
-            new Set(letters).forEach((ch) => { next[ch] = (next[ch] || 0) + 1; });
-        });
+        const count = (key) => students.filter((s) => s.starts.some((n) => n.startsWith(prefix + key))).length;
         return (
             <div className="se-letters">
                 {prefix && (
@@ -651,14 +656,29 @@
                     </div>
                 )}
                 <div className="se-keys">
-                    {Object.keys(next).sort().map((ch) => (
-                        <button key={ch} type="button" onClick={() => onPath([...path, extendPrefix(starts, prefix + ch)])} aria-label={`${ch}, ${next[ch]} students`}>
-                            {ch}<small>{next[ch]}</small>
+                    {nextKeys(starts, prefix).map((key) => (
+                        <button key={key} type="button" onClick={() => onPath([...path, extendPrefix(starts, prefix + key)])} aria-label={`${key}, ${count(key)} students`}>
+                            {key}<small>{count(key)}</small>
                         </button>
                     ))}
                 </div>
             </div>
         );
+    }
+
+    // ---------- auto send ----------
+    // status: { on, offline, items: [{ status, note }] }, oldest card first. A waiting card has a note while the PC cannot send.
+    function SendingChip({ status }) {
+        if (!status || !status.on) return null;
+        const items = status.items || [];
+        const open = items.filter((i) => i.status === 'waiting' || i.status === 'sending');
+        const last = items.filter((i) => i.status === 'sent' || i.status === 'failed').pop();
+        const [look, text, title] = status.offline ? ['off', 'PC offline', 'Auto send is on, but the PC is not answering']
+            : open.length && !open.some((i) => i.status === 'sending') && open.some((i) => i.note) ? ['wait', `Waiting ${open.length}`, open.find((i) => i.note).note]
+            : open.length ? ['busy', `Sending ${open.length}`, `${open.length} scorecards to send`]
+            : last && last.status === 'failed' ? ['fail', 'Not sent', 'The last scorecard was not sent. See the dashboard.']
+            : ['on', 'Auto', 'Auto send is on'];
+        return <span className={`se-sending is-${look}`} role="status" title={title} aria-label={title}><Icon d={SEND} size={13} />{text}</span>;
     }
 
     // ---------- main screen ----------
@@ -684,6 +704,7 @@
         const [selected, setSelected] = useState('');
         const [lastSet, setLastSet] = useState(0);
         const [toast, setToast] = useState(null);
+        const [autoSend, setAutoSend] = useState(null);
         const [asking, setAsking] = useState(null);         // the student whose parent's number is missing
         const skippedRef = useRef(new Set());
         const [queue, setQueue] = useState([]);
@@ -775,6 +796,8 @@
         }, [api, questionWiseList]);
         useEffect(loadQuestions, [loadQuestions]);
         useEffect(() => api.subscribe((what, changed) => { if (what !== 'attendance') { loadBatch(changed); loadQuestions(); } loadAbsent(); }), [api, loadBatch, loadQuestions, loadAbsent]);
+
+        useEffect(() => (api.watchAutoSend ? api.watchAutoSend(setAutoSend) : undefined), [api]);
 
         // --- save queue: saves run one at a time in the background and survive a reload ---
         const publishQueue = useCallback(() => {
@@ -960,7 +983,7 @@
             const questions = questionWise && rec.manual === null && value !== 'A'
                 ? { set: sets[rec.set].key, marks: sets[rec.set].questions.map((_, i) => (rec.marks[marksKey(sets, rec.set)] || {})[i] || 0) } : undefined;
             enqueue({ questions, id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
-            setToast({ id: student.id, text: `${student.name}: ${value}` });
+            setToast({ id: student.id, text: `${student.name}: ${value === 'A' ? 'Absent' : student.paper.max > 0 ? `${value} / ${fmt(student.paper.max)}` : value}` });
             startSearch(true);
             if (Number(value) > 0 && student.phone.replace(/\D/g, '').length < 10 && !skippedRef.current.has(`${file}|${student.name}`)) {
                 Promise.resolve(api.sendsCards ? api.sendsCards() : true).then((sends) => { if (sends) setAsking({ file, name: student.name }); }).catch(() => {});
@@ -1059,6 +1082,7 @@
                     <div className="se-top-row">
                         <button type="button" className="se-where" onClick={() => setChoosing('class')} aria-label="Change class"><b>{batch}</b></button>
                         <button type="button" className="se-where is-exam" onClick={() => setChoosing('exam')} aria-label="Change exam">{exam ? examLabel(exam.main) : '…'}</button>
+                        <SendingChip status={autoSend} />
                         <span className="se-progress" role="status">{saving > 0 ? `Saving ${saving}…` : `${entered}/${students.length}`}</span>
                     </div>
                     <div className="se-bar"><i style={{ width: `${students.length ? (entered / students.length) * 100 : 0}%` }} /></div>

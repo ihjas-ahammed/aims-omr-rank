@@ -350,6 +350,16 @@ function watchNode(slot: 'attendance' | 'question_marks', path: string): Watch {
   return watch;
 }
 
+// The auto send of the main server. It writes the node at every change and once a minute, so an old one means that PC is off.
+export function watchAutoSend(show: (status: any) => void): () => void {
+  if (!rtdb) return () => {};
+  let status: any = null;
+  const tell = () => show(status && { ...status, offline: Date.now() - (status.at || 0) > 3 * 60000 });
+  const stop = onValue(ref(rtdb, 'auto_send'), (snap) => { status = snap.val(); tell(); }, () => {});
+  const timer = setInterval(tell, 30000);
+  return () => { stop(); clearInterval(timer); };
+}
+
 // The marks of each question: question_marks/{exam}/{NAME::CLASS} = {set, marks, at}. The newest save wins.
 type Questions = { set: string; marks: number[] };
 const questionKey = (name: string, file: string) => escapeRtdbKey(`${String(name).trim().toUpperCase()}::${file.replace(/\.csv$/i, '').toUpperCase()}`);

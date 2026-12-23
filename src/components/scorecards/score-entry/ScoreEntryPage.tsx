@@ -2,7 +2,7 @@ import React from 'react';
 import './reactGlobal';
 import './ScoreEntryCore.jsx';
 import './score-entry.css';
-import { scorecardsApi } from '../../../services/scorecardsFirebaseService';
+import { scorecardsApi, watchAutoSend } from '../../../services/scorecardsFirebaseService';
 
 // Storage adapter: Firebase Realtime Database.
 const api = {
@@ -15,6 +15,7 @@ const api = {
   getAbsent: (file: string, header: string) => scorecardsApi.getAbsent(file, header),
   getQuestionMarks: async (file: string, header: string) => (await scorecardsApi.getQuestionMarks(file, header)).students,
   writeCell: scorecardsApi.writeCell,
+  watchAutoSend,
   savePhone: (file: string, name: string, phone: string) => scorecardsApi.writeCell(file, -1, 2, phone, { name, header: 'phone' }),
   subscribe: (changed: (what?: string) => void) => {
     const tell = (e: Event) => changed((e as CustomEvent).detail?.scope);
