@@ -1,5 +1,7 @@
 /*
- * Mobile score entry screen (class -> exam -> student -> tick marks -> save & next).
+ * Mobile score entry screen (batch -> exam -> student -> tick marks -> save & next).
+ * A batch has one or more class files (B3: B3_CS, B3_NONCS, B3_NONMATH). They are entered together, and every
+ * student gets the paper of their own file, with its maximum and answer key.
  *
  * SHARED FILE: kept byte-identical in
  *   aims-desktop-apps/AUTO TEXT/main/static/js/score-entry/ScoreEntryCore.jsx
@@ -11,7 +13,8 @@
  *   getQuestionMarks(file, header)      -> { NAME: { set, marks } }, for exams with question-wise valuation
  *   writeCell(file, row, col, value, { name, header }, { set, marks }?) -> { success } or { error }
  *   getAbsent(file, header)             -> names without a punch on the exam day, or null when not known
- *   subscribe(callback)                 -> unsubscribe function (data may have changed; 'attendance': only the punches)
+ *   subscribe(callback)                 -> unsubscribe function; callback(what, files): data may have changed
+ *                                          ('attendance': only the punches), in these files or in any when not given
  */
 (function () {
     const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React;
@@ -24,7 +27,7 @@
 
     // ---------- helpers ----------
     const fmt = (n) => String(Math.round(n * 100) / 100);
-    const classLabel = (file) => String(file || '').replace(/\.csv$/i, '').replace(/_/g, ' ');
+    const groupOf = (file) => String(file || '').replace(/\.csv$/i, '').split('_').slice(1).join(' ');     // CS, NONMATH, ...
     const baseClass = (file) => String(file || '').replace(/\.csv$/i, '').split('_')[0];
     const cleanScore = (v) => {
         const s = String(v === null || v === undefined ? '' : v).trim();
@@ -54,6 +57,46 @@
     }
     const MONTHS = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const examLabel = (e) => `${e.day} ${MONTHS[e.month] || e.month} · ${e.subject}`;
+
+    // The exams of a batch: the papers of one day and kind belong together, one paper for each file.
+    // `lists`: [{ file, headers, rows }], the longest list first. It decides which exams there are.
+    function examGroups(lists) {
+        const days = new Map();
+        lists.forEach(({ file, headers, rows }) => {
+            const people = rows.filter((r) => String(r[1] || '').trim());
+            headers.slice(3).forEach((h, position) => {
+                const e = parseExam(h);
+                if (!e || !people.length) return;
+                const kind = (String(h).trim().match(/^[*#^]/) || [''])[0];
+                const day = `${kind}${e.day}/${e.month}`;
+                if (!days.has(day)) days.set(day, []);
+                days.get(day).push({ ...e, file, position, key: `${file}|${h}`, total: people.length, entered: people.filter((r) => cleanScore(r[position + 3]) !== '').length });
+            });
+        });
+        const common = (a, b) => [...new Set(a.subject.toUpperCase())].filter((ch) => /[A-Z]/.test(ch) && b.subject.toUpperCase().includes(ch)).length;
+        const groups = [];
+        days.forEach((papers) => {
+            const today = [];
+            lists.forEach(({ file }) => {
+                const own = papers.filter((p) => p.file === file);
+                const other = own.filter((p) => {
+                    const same = today.find((g) => g.header === p.header);
+                    if (same) same.papers.push(p);
+                    return !same;
+                });
+                // Another header is the same exam without some subjects: join it to the most similar one.
+                other.forEach((p) => {
+                    const free = today.filter((g) => !g.papers.some((x) => x.file === file)).sort((a, b) => common(b.papers[0], p) - common(a.papers[0], p));
+                    if (free.length) free[0].papers.push(p);
+                    else today.push({ header: p.header, papers: [p] });
+                });
+            });
+            groups.push(...today);
+        });
+        const sum = (g, what) => g.papers.reduce((n, p) => n + p[what], 0);
+        return groups.map((g) => ({ ...g, main: g.papers[0], total: sum(g, 'total'), entered: sum(g, 'entered') }))
+            .sort((a, b) => b.main.order - a.main.order || b.main.position - a.main.position);
+    }
 
     function questionMax(q) {
         const m = q && (q.marks ?? q.max_marks ?? q.score);
@@ -365,6 +408,7 @@
                         <h2>{student.name}</h2>
                         <p>
                             No. {student.no}
+                            {student.group && <span className="se-group">{student.group}: {exam.subject}, out of {fmt(student.max)}</span>}
                             {questionWise && <span className="se-qwise">Question-wise</span>}
                             {student.score !== '' && <span className="se-saved">{student.score === 'A' ? 'Marked absent' : `Entered: ${student.score}`}</span>}
                             {exam.improvement && student.registered === false && <span className="se-warn">Not registered for this exam</span>}
@@ -497,18 +541,23 @@
     }
 
     // ---------- main screen ----------
+    const NO_KEY = { state: 'loading', sets: [], questionWise: false };
     window.AimsScoreEntry = function AimsScoreEntry({ api, onExit }) {
         const [files, setFiles] = useState(null);
-        const [setup, setSetup] = useState(() => readLs(LS.setup, { file: '', header: '' }));
-        const [choosing, setChoosing] = useState(() => { const s = readLs(LS.setup, {}); return !s.file ? 'class' : !s.header ? 'exam' : ''; });
-        const [data, setData] = useState(null);
-        const [loadError, setLoadError] = useState('');
-        const [answerKey, setAnswerKey] = useState({ state: 'loading', sets: [], questionWise: false });
-        const [questionMarks, setQuestionMarks] = useState({ exam: '', names: {} });
+        const [setup, setSetup] = useState(() => {
+            const s = readLs(LS.setup, {});
+            return { batch: s.batch || baseClass(s.file), header: s.header || '', files: s.files || [] };      // `file`: saved before the batches
+        });
+        const [choosing, setChoosing] = useState(() => (!setup.batch ? 'class' : !setup.header ? 'exam' : ''));
+        const [data, setData] = useState({});                       // file -> { headers, rows }
+        const [loadErrors, setLoadErrors] = useState({});           // file, or 'files' for the list of files -> text
+        // For each paper ('file|header'):
+        const [answerKeys, setAnswerKeys] = useState({});           // { state, sets, questionWise }
+        const [questionMarks, setQuestionMarks] = useState({});     // the marks of every question by name
+        const [absent, setAbsent] = useState({});                   // names without a punch that day, or null
         const [mode, setMode] = useState(() => readLs(LS.mode, 'type'));
         const [filter, setFilter] = useState('pending');
         const [query, setQuery] = useState('');
-        const [absent, setAbsent] = useState({ exam: '', names: null });
         const [showAbsent, setShowAbsent] = useState(() => readLs(LS.showAbsent, false));
         const [path, setPath] = useState([]);
         const [selected, setSelected] = useState('');
@@ -523,69 +572,88 @@
         const marksRef = useRef(readLs(LS.marks, {}));
         const queueRef = useRef([]);
         const chainRef = useRef(Promise.resolve());
-        const changeRef = useRef(0);
-        const fileRef = useRef(setup.file);
-        fileRef.current = setup.file;
+        const changeRef = useRef({});           // file -> number of saves
 
-        const { file, header } = setup;
+        const { batch, header } = setup;
+        const batches = useMemo(() => [...new Set((files || []).map(baseClass))].sort(), [files]);
+        // Known from last time, so the class loads before the list of files is there.
+        const fileList = (files ? files.filter((f) => baseClass(f) === batch) : setup.files).join('|');
+        const batchFiles = useMemo(() => (fileList ? fileList.split('|') : []), [fileList]);
+        const filesRef = useRef(batchFiles);
+        filesRef.current = batchFiles;
+        const setError = useCallback((what, text) => setLoadErrors((all) => ((all[what] || '') === text ? all : { ...all, [what]: text })), []);
 
         // --- loading ---
         const loadFiles = useCallback(() => {
-            setLoadError('');
-            api.getFiles().then(setFiles).catch((e) => setLoadError(e.message || String(e)));
-        }, [api]);
+            setError('files', '');
+            api.getFiles().then(setFiles).catch((e) => setError('files', e.message || String(e)));
+        }, [api, setError]);
         useEffect(loadFiles, [loadFiles]);
 
         const loadClass = useCallback(async (target) => {
-            if (!target) return;
-            const stamp = changeRef.current;
             try {
-                const d = await api.getClassData(target);
-                if (!d || d.error) throw new Error((d && d.error) || 'No data returned');
-                // Skip a reply that a newer save or class change has already overtaken.
-                if (fileRef.current !== target || stamp !== changeRef.current) return;
-                setData({ ...d, file: target });
-                setLoadError('');
+                for (;;) {
+                    const stamp = changeRef.current[target];
+                    const d = await api.getClassData(target);
+                    if (!d || d.error) throw new Error((d && d.error) || 'No data returned');
+                    if (!filesRef.current.includes(target)) return;
+                    if (stamp !== changeRef.current[target]) continue;       // a save has overtaken this reply
+                    setData((all) => ({ ...all, [target]: d }));
+                    setError(target, '');
+                    return;
+                }
             } catch (e) {
-                if (fileRef.current === target) setLoadError(e.message || String(e));
+                setError(target, e.message || String(e));
             }
-        }, [api]);
-        useEffect(() => { loadClass(file); }, [file, loadClass]);
+        }, [api, setError]);
+        const loadBatch = useCallback((changed) => { filesRef.current.filter((f) => !changed || changed.includes(f)).forEach(loadClass); }, [loadClass]);
+        useEffect(() => { loadBatch(); }, [batchFiles, loadBatch]);
+
+        // --- exams ---
+        const ready = batchFiles.length > 0 && batchFiles.every((f) => data[f] || loadErrors[f]);
+        const exams = useMemo(() => {
+            if (!ready) return [];
+            const lists = batchFiles.filter((f) => data[f]).map((f) => ({ file: f, headers: data[f].headers, rows: data[f].rows }));
+            return examGroups(lists.sort((a, b) => b.rows.length - a.rows.length));
+        }, [data, batchFiles, ready]);
+        const exam = exams.find((g) => g.header === header) || exams.find((g) => g.papers.some((p) => p.header === header)) || null;
+        const paperList = exam ? exam.papers.map((p) => p.key).join('\n') : '';
+        const papersRef = useRef([]);
+        papersRef.current = paperList ? paperList.split('\n').map((key) => ({ key, file: key.slice(0, key.indexOf('|')), header: key.slice(key.indexOf('|') + 1) })) : [];
 
         // Who did not punch on the exam day. Without an answer nobody is hidden.
-        const examRef = useRef('');
-        examRef.current = `${file}|${header}`;
         const loadAbsent = useCallback(() => {
-            const wanted = examRef.current;
-            const at = wanted.indexOf('|');
-            if (!wanted.slice(0, at) || !wanted.slice(at + 1)) return;
-            api.getAbsent(wanted.slice(0, at), wanted.slice(at + 1)).then((names) => {
-                if (examRef.current === wanted) setAbsent({ exam: wanted, names: names ? new Set(names.map((n) => n.toUpperCase())) : null });
-            }).catch(() => {});
+            papersRef.current.forEach((p) => {
+                api.getAbsent(p.file, p.header).then((names) => {
+                    setAbsent((all) => ({ ...all, [p.key]: names ? new Set(names.map((n) => n.toUpperCase())) : null }));
+                }).catch(() => {});
+            });
         }, [api]);
-        useEffect(loadAbsent, [file, header, loadAbsent]);
-
-        // The marks of every question, saved from any device.
-        const questionWise = answerKey.questionWise;
-        const loadQuestions = useCallback(() => {
-            if (!questionWise) return;
-            api.getQuestionMarks(file, header).then((names) => {
-                if (examRef.current === `${file}|${header}`) setQuestionMarks({ exam: `${file}|${header}`, names });
-            }).catch(() => {});
-        }, [api, file, header, questionWise]);
-        useEffect(loadQuestions, [loadQuestions]);
-        useEffect(() => api.subscribe((what) => { if (what !== 'attendance') { loadClass(fileRef.current); loadQuestions(); } loadAbsent(); }), [api, loadClass, loadQuestions, loadAbsent]);
+        useEffect(loadAbsent, [paperList, loadAbsent]);
 
         useEffect(() => {
-            if (!file || !header) return undefined;
             let live = true;
-            setAnswerKey({ state: 'loading', sets: [], questionWise: false });
-            api.getAnswerKey(header, baseClass(file)).then((ak) => {
-                const sets = parseSets(ak);
-                if (live) setAnswerKey({ state: sets.length ? 'ready' : 'none', sets, questionWise: Boolean(sets.length && ak.question_wise) });
-            }).catch(() => { if (live) setAnswerKey({ state: 'error', sets: [], questionWise: false }); });
+            const papers = papersRef.current;
+            setAnswerKeys(Object.fromEntries(papers.map((p) => [p.key, NO_KEY])));
+            [...new Set(papers.map((p) => p.header))].forEach((h) => {
+                const done = (value) => { if (live) setAnswerKeys((all) => ({ ...all, ...Object.fromEntries(papers.filter((p) => p.header === h).map((p) => [p.key, value])) })); };
+                api.getAnswerKey(h, batch).then((ak) => {
+                    const sets = parseSets(ak);
+                    done({ state: sets.length ? 'ready' : 'none', sets, questionWise: Boolean(sets.length && ak.question_wise) });
+                }).catch(() => done({ ...NO_KEY, state: 'error' }));
+            });
             return () => { live = false; };
-        }, [api, file, header]);
+        }, [api, batch, paperList]);
+
+        // The marks of every question, saved from any device.
+        const questionWiseList = Object.keys(answerKeys).filter((key) => answerKeys[key].questionWise).join('\n');
+        const loadQuestions = useCallback(() => {
+            papersRef.current.filter((p) => questionWiseList.split('\n').includes(p.key)).forEach((p) => {
+                api.getQuestionMarks(p.file, p.header).then((names) => setQuestionMarks((all) => ({ ...all, [p.key]: names }))).catch(() => {});
+            });
+        }, [api, questionWiseList]);
+        useEffect(loadQuestions, [loadQuestions]);
+        useEffect(() => api.subscribe((what, changed) => { if (what !== 'attendance') { loadBatch(changed); loadQuestions(); } loadAbsent(); }), [api, loadBatch, loadQuestions, loadAbsent]);
 
         // --- save queue: saves run one at a time in the background and survive a reload ---
         const publishQueue = useCallback(() => {
@@ -618,14 +686,14 @@
                     }
                     const res = await api.writeCell(item.file, found[0], col, item.value, { name: item.name, header: item.header }, item.questions);
                     if (!res || res.error || res.success === false) throw new Error((res && res.error) || 'The score was not saved.');
-                    changeRef.current += 1;
-                    setData((d) => {
-                        if (!d || d.file !== item.file) return d;
+                    changeRef.current[item.file] = (changeRef.current[item.file] || 0) + 1;
+                    setData((all) => {
+                        if (!all[item.file]) return all;
                         const rows = fresh.rows.map((r) => r.slice());
                         const row = rows[found[0]];
                         while (row.length <= col) row.push('');
                         row[col] = item.value;
-                        return { ...d, ...fresh, rows };
+                        return { ...all, [item.file]: { ...fresh, rows } };
                     });
                     queueRef.current = queueRef.current.filter((q) => q !== item);
                 } catch (e) {
@@ -641,14 +709,13 @@
             const older = queueRef.current.filter((q) => q.id === item.id);
             older.forEach((o) => { item.expected.push(...o.expected, o.value); });
             queueRef.current = [...queueRef.current.filter((q) => q.id !== item.id), item];
-            changeRef.current += 1;
             runItem(item, false);
         }, [runItem]);
 
         const dropItem = (item) => {
             queueRef.current = queueRef.current.filter((q) => q.id !== item.id);
             publishQueue();
-            loadClass(fileRef.current);
+            loadBatch([item.file]);
         };
         const liveItem = (item) => queueRef.current.find((q) => q.id === item.id);
 
@@ -663,39 +730,31 @@
         }, [runItem, publishQueue]);
 
         // --- students ---
-        const exams = useMemo(() => {
-            if (!data || data.file !== file) return [];
-            return data.headers.slice(3).map((h, i) => {
-                const e = parseExam(h);
-                if (!e) return null;
-                const total = data.rows.filter((r) => String(r[1] || '').trim()).length;
-                const entered = data.rows.filter((r) => cleanScore(r[i + 3]) !== '').length;
-                return { ...e, total, entered, position: i };
-            }).filter(Boolean).sort((a, b) => b.order - a.order || b.position - a.position);
-        }, [data, file]);
-        const exam = exams.find((e) => e.header === header) || null;
-
         const everyone = useMemo(() => {
             if (!exam) return [];
-            const away = absent.exam === `${file}|${header}` ? absent.names : null;
-            const col = data.headers.indexOf(header);
-            const meta = (data.improvement_metadata && data.improvement_metadata.student_scores_meta) || {};
             const waiting = new Map(queue.map((q) => [q.id, q.value]));
-            return data.rows.map((r, i) => {
+            return exam.papers.flatMap((paper) => {
+            const { file, header, key } = paper;
+            const { headers, rows, improvement_metadata: improvement } = data[file];
+            const away = absent[key];
+            const col = headers.indexOf(header);
+            const meta = (improvement && improvement.student_scores_meta) || {};
+            return rows.map((r, i) => {
                 const name = String(r[1] || '').trim();
                 const phone = String(r[2] || '').trim();
                 const id = [file, header, name, phone].join('|');
-                const imp = exam.improvement && meta[name] ? meta[name][header] : null;
+                const imp = paper.improvement && meta[name] ? meta[name][header] : null;
                 const score = waiting.has(id) ? waiting.get(id) : cleanScore(r[col]);
                 return {
-                    id, name, phone, no: String(r[0] || i + 1).trim(), starts: startsOf(name),
+                    id, name, phone, paper, group: paper === exam.main ? '' : groupOf(file) || batch, no: String(r[0] || i + 1).trim(), starts: startsOf(name),
                     score,
                     away: Boolean(away && score === '' && away.has(name.toUpperCase())),     // a mark proves the student was there
-                    max: imp && imp.max_score > 0 ? imp.max_score : exam.max,
+                    max: imp && imp.max_score > 0 ? imp.max_score : paper.max,
                     registered: imp ? Boolean(imp.is_registered && imp.max_score > 0) : undefined,
                 };
+            });
             }).filter((s) => s.name).sort((a, b) => a.name.localeCompare(b.name));
-        }, [data, exam, file, header, queue, absent]);
+        }, [data, exam, batch, queue, absent]);
         const awayCount = everyone.filter((s) => s.away).length;
         const students = useMemo(() => (showAbsent ? everyone : everyone.filter((s) => !s.away)), [everyone, showAbsent]);
 
@@ -746,35 +805,39 @@
             if (searchRef.current) searchRef.current.blur();
             if (scrollRef.current) scrollRef.current.scrollTop = 0;
         };
-        const examKey = `${file}|${header}`;
-        const keepRecord = (id, rec) => {
+        const keepRecord = (s, rec) => {
             const all = marksRef.current;
-            const forExam = { ...((all[examKey] && all[examKey].students) || {}), [id]: rec };
+            const examKey = s.paper.key;
+            const forExam = { ...((all[examKey] && all[examKey].students) || {}), [s.id]: rec };
             marksRef.current = { ...all, [examKey]: { at: Date.now(), students: forExam } };
-            const recent = Object.entries(marksRef.current).sort((a, b) => b[1].at - a[1].at).slice(0, 6);
+            const recent = Object.entries(marksRef.current).sort((a, b) => b[1].at - a[1].at).slice(0, 20);
             marksRef.current = Object.fromEntries(recent);
             writeLs(LS.marks, marksRef.current);
         };
-        const recordOf = (id) => {
-            const e = marksRef.current[examKey];
-            return e ? e.students[id] : null;
+        const recordOf = (s) => {
+            const e = marksRef.current[s.paper.key];
+            return e ? e.students[s.id] : null;
         };
-        const keyOf = (set) => `${set}:${answerKey.sets[set].questions.length}`;
+        const keyFor = (s) => answerKeys[s.paper.key] || NO_KEY;
+        const marksKey = (sets, set) => `${set}:${sets[set].questions.length}`;       // as in StudentCard
         // Unsaved marks on this phone first, then the marks saved from any device while they add up to the score.
         const recordFor = (s) => {
-            const own = recordOf(s.id);
-            const saved = questionMarks.exam === examKey ? questionMarks.names[s.name.toUpperCase()] : null;
-            const set = saved ? answerKey.sets.findIndex((x) => x.key === saved.set) : -1;
-            if ((own && own.saved === null) || set < 0 || answerKey.sets[set].questions.length !== saved.marks.length
+            const own = recordOf(s);
+            const { sets } = keyFor(s);
+            const saved = (questionMarks[s.paper.key] || {})[s.name.toUpperCase()];
+            const set = saved ? sets.findIndex((x) => x.key === saved.set) : -1;
+            if ((own && own.saved === null) || set < 0 || sets[set].questions.length !== saved.marks.length
                 || !sameScore(fmt(saved.marks.reduce((sum, m) => sum + m, 0)), s.score)) return own;
-            return { set, marks: { [keyOf(set)]: { ...saved.marks } }, manual: null, saved: s.score };
+            return { set, marks: { [marksKey(sets, set)]: { ...saved.marks } }, manual: null, saved: s.score };
         };
         const save = (student, value, rec) => {
-            keepRecord(student.id, { ...rec, saved: value });
+            const { file, header } = student.paper;
+            const { sets, questionWise } = keyFor(student);
+            keepRecord(student, { ...rec, saved: value });
             setLastSet(rec.set);
             // A question without a tick counts 0, as in the total.
             const questions = questionWise && rec.manual === null && value !== 'A'
-                ? { set: answerKey.sets[rec.set].key, marks: answerKey.sets[rec.set].questions.map((_, i) => (rec.marks[keyOf(rec.set)] || {})[i] || 0) } : undefined;
+                ? { set: sets[rec.set].key, marks: sets[rec.set].questions.map((_, i) => (rec.marks[marksKey(sets, rec.set)] || {})[i] || 0) } : undefined;
             enqueue({ questions, id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
             setToast({ id: student.id, text: `${student.name}: ${value}` });
             startSearch(true);
@@ -793,7 +856,7 @@
             if (!res || res.error || res.success === false) throw new Error((res && res.error) || 'The number was not saved.');
             setToast({ id: '', text: `Number saved: ${asking.name}` });
             closeAsking(false);
-            loadClass(fileRef.current);
+            loadBatch([asking.file]);
         };
         useEffect(() => {
             if (!toast) return undefined;
@@ -802,8 +865,7 @@
         }, [toast]);
 
         const pick = (next, step) => {
-            if (next.file !== file) { setData(null); setLastSet(0); }
-            fileRef.current = next.file;
+            if (next.batch !== batch) { setData({}); setLoadErrors({}); setLastSet(0); }
             setSetup(next);
             writeLs(LS.setup, next);
             setChoosing(step);
@@ -819,40 +881,44 @@
             setPath([]);
         };
 
+        const errors = (what) => batchFiles.filter((f) => loadErrors[f]).map((f) => (
+            <div key={f} className="se-error">Couldn't {what} {`${batch} ${groupOf(f)}`.trim()}. {loadErrors[f]}<button type="button" onClick={() => loadClass(f)}>Try again</button></div>
+        ));
+
         // --- class and exam pickers ---
-        if (choosing === 'class' || !file) {
+        if (choosing === 'class' || !batch) {
             return (
                 <div className="se-root"><div className="se-scroll">
                     <header className="se-pick-head">
-                        {(file || onExit) && <button type="button" className="se-icon-btn" aria-label="Back" onClick={() => (file ? setChoosing(header ? '' : 'exam') : onExit())}><Icon d={BACK} /></button>}
+                        {(batch || onExit) && <button type="button" className="se-icon-btn" aria-label="Back" onClick={() => (batch ? setChoosing(header ? '' : 'exam') : onExit())}><Icon d={BACK} /></button>}
                         <h1>Which class?</h1>
                     </header>
-                    {loadError && <div className="se-error">Couldn't load classes. {loadError}<button type="button" onClick={loadFiles}>Try again</button></div>}
-                    {!files && !loadError && <p className="se-note">Loading classes…</p>}
+                    {loadErrors.files && <div className="se-error">Couldn't load classes. {loadErrors.files}<button type="button" onClick={loadFiles}>Try again</button></div>}
+                    {!files && !loadErrors.files && <p className="se-note">Loading classes…</p>}
                     <div className="se-classes">
-                        {(files || []).map((f) => (
-                            <button key={f} type="button" aria-pressed={f === file} onClick={() => pick({ file: f, header: '' }, 'exam')}>{classLabel(f)}</button>
+                        {batches.map((b) => (
+                            <button key={b} type="button" aria-pressed={b === batch} onClick={() => pick({ batch: b, header: '', files: files.filter((f) => baseClass(f) === b) }, 'exam')}>{b}</button>
                         ))}
                     </div>
                 </div></div>
             );
         }
 
-        if (choosing === 'exam' || !header || (data && !exam)) {
+        if (choosing === 'exam' || !header || (ready && !exam)) {
             return (
                 <div className="se-root"><div className="se-scroll">
                     <header className="se-pick-head">
                         <button type="button" className="se-icon-btn" aria-label="Back to classes" onClick={() => setChoosing('class')}><Icon d={BACK} /></button>
-                        <h1>{classLabel(file)}: which exam?</h1>
+                        <h1>{batch}: which exam?</h1>
                     </header>
-                    {loadError && <div className="se-error">Couldn't load this class. {loadError}<button type="button" onClick={() => loadClass(file)}>Try again</button></div>}
-                    {!data && !loadError && <p className="se-note">Loading exams…</p>}
-                    {data && exams.length === 0 && <p className="se-note">This class has no exams yet. Add one from the main dashboard.</p>}
+                    {errors('load')}
+                    {!ready && <p className="se-note">Loading exams…</p>}
+                    {ready && exams.length === 0 && !batchFiles.some((f) => loadErrors[f]) && <p className="se-note">This class has no exams yet. Add one from the main dashboard.</p>}
                     <ul className="se-exams">
                         {exams.map((e) => (
                             <li key={e.header}>
-                                <button type="button" aria-pressed={e.header === header} onClick={() => pick({ file, header: e.header }, '')}>
-                                    <span><b>{examLabel(e)}</b><small>{e.kind}, out of {fmt(e.max)}</small></span>
+                                <button type="button" aria-pressed={e === exam} onClick={() => pick({ ...setup, header: e.header }, '')}>
+                                    <span><b>{examLabel(e.main)}</b><small>{e.main.kind}, out of {fmt(e.main.max)}{e.papers.filter((p) => p !== e.main && (p.subject !== e.main.subject || p.max !== e.main.max)).map((p) => ` · ${groupOf(p.file) || batch}: ${p.subject} ${fmt(p.max)}`).join('')}</small></span>
                                     <span className={`se-count${e.entered >= e.total ? ' is-done' : ''}`}>{e.entered}/{e.total}</span>
                                 </button>
                             </li>
@@ -870,8 +936,8 @@
             <div className="se-root">
                 <header className="se-top">
                     <div className="se-top-row">
-                        <button type="button" className="se-where" onClick={() => setChoosing('class')} aria-label="Change class"><b>{classLabel(file)}</b></button>
-                        <button type="button" className="se-where is-exam" onClick={() => setChoosing('exam')} aria-label="Change exam">{exam ? examLabel(exam) : '…'}</button>
+                        <button type="button" className="se-where" onClick={() => setChoosing('class')} aria-label="Change class"><b>{batch}</b></button>
+                        <button type="button" className="se-where is-exam" onClick={() => setChoosing('exam')} aria-label="Change exam">{exam ? examLabel(exam.main) : '…'}</button>
                         <span className="se-progress" role="status">{saving > 0 ? `Saving ${saving}…` : `${entered}/${students.length}`}</span>
                     </div>
                     <div className="se-bar"><i style={{ width: `${students.length ? (entered / students.length) * 100 : 0}%` }} /></div>
@@ -912,14 +978,14 @@
                             )}
                         </div>
                     ))}
-                    {loadError && <div className="se-error">Couldn't refresh this class. {loadError}<button type="button" onClick={() => loadClass(file)}>Try again</button></div>}
+                    {errors('refresh')}
 
-                    {!data ? (!loadError && <p className="se-note">Loading students…</p>) : active ? (
+                    {!ready ? <p className="se-note">Loading students…</p> : active ? (
                         <StudentCard
-                            key={`${active.id}|${answerKey.state}|${questionMarks.exam === examKey}`}
-                            student={active} exam={exam} sets={answerKey.sets} keyState={answerKey.state} questionWise={questionWise}
+                            key={`${active.id}|${keyFor(active).state}|${Boolean(questionMarks[active.paper.key])}`}
+                            student={active} exam={active.paper} sets={keyFor(active).sets} keyState={keyFor(active).state} questionWise={keyFor(active).questionWise}
                             record={recordFor(active)} defaultSet={lastSet}
-                            onRecord={(rec) => keepRecord(active.id, rec)}
+                            onRecord={(rec) => keepRecord(active, rec)}
                             onTouch={() => { if (selected !== active.id) setSelected(active.id); }}
                             onSave={(value, rec) => save(active, value, rec)}
                             onSkip={() => startSearch(true)}
@@ -944,13 +1010,14 @@
                             )}
                             <ul className="se-list">
                                 {[...results, ...hiddenHits].map((s) => {
-                                    const rec = recordOf(s.id);
+                                    const rec = recordOf(s);
                                     const draft = rec && rec.saved === null;
                                     return (
                                         <li key={s.id}>
                                             <button type="button" onClick={() => openStudent(s.id)}>
                                                 <span className="se-no">{s.no}</span>
                                                 <span className="se-name">{s.name}</span>
+                                                {s.group && <span className="se-group">{s.group}</span>}
                                                 {draft && <span className="se-draft">Not saved</span>}
                                                 {s.away && <span className="se-away">No punch that day</span>}
                                                 {s.score !== '' && <span className="se-score">{s.score === 'A' ? 'Absent' : s.score}</span>}

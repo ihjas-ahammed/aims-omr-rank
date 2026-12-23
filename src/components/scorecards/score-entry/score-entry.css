@@ -108,6 +108,7 @@
 .se-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
 .se-filters .se-filter { margin-bottom: 0; }
 .se-away { flex: none; font-size: 12px; font-weight: 700; color: var(--soft); }
+.se-group { flex: none; padding: 1px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; background: #e3eefc; color: #1d4f91; }
 .se-qwise { padding: 1px 7px; border-radius: 6px; font-weight: 700; background: #ede7f9; color: #5b2bb5; }
 .se-sec-toggle small { margin-left: 8px; font-size: 12px; font-weight: 700; color: var(--soft); }
 .se-card > .se-note { padding: 2px 12px 12px; }
