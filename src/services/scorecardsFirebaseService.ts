@@ -853,15 +853,16 @@ export const scorecardsApi = {
     const examHeader = String(payload.exam_header || '').trim();
     const baseClass = String(payload.base_class || '').trim().toUpperCase();
     let ak = typeof payload.answer_key === 'string' ? JSON.parse(payload.answer_key) : payload.answer_key;
-    if (ak && ak.question_wise === undefined && answerKeysCache[escapeRtdbKey(`${examHeader}::${baseClass}`)]?.answer_key?.question_wise) {
-      ak = { ...ak, question_wise: true };   // another key was pasted, the setting stays
-    }
     let qCount = 0;
     if (ak?.sets && typeof ak.sets === 'object') {
       const firstSet: any = Object.values(ak.sets)[0];
       qCount = Array.isArray(firstSet?.questions) ? firstSet.questions.length : 0;
     } else if (Array.isArray(ak?.questions)) {
       qCount = ak.questions.length;
+    }
+    if (ak && ak.question_wise === undefined) {   // on for a new exam; when another key is pasted, the setting stays
+      const old = answerKeysCache[escapeRtdbKey(`${examHeader}::${baseClass}`)]?.answer_key;
+      if (old ? old.question_wise : qCount) ak = { ...ak, question_wise: true };
     }
     const nowIso = new Date().toISOString();
     const record = {

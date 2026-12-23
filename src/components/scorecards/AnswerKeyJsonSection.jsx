@@ -51,19 +51,19 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
             : { valid: false, error: '', parsed: null, meta: null };
     }, [value]);
 
-    // Question-wise valuation is a setting inside the answer key. It stays on when another key is pasted.
-    const [questionWiseChosen, setQuestionWiseChosen] = useState(null);
-    const questionWise = parseResult.valid ? Boolean(parseResult.parsed.question_wise) : Boolean(questionWiseChosen);
+    // Question-wise valuation is a setting inside the answer key. It is on for a new key and stays on when another key
+    // is pasted. An older key without the setting keeps it off.
+    const [questionWiseChosen, setQuestionWiseChosen] = useState(true);
+    const questionWise = parseResult.valid ? Boolean(parseResult.parsed.question_wise) : questionWiseChosen;
 
     const emitChange = (nextText) => {
         const parse = window.parseAnswerKeyJsonInput || (() => ({ valid: false, error: '', parsed: null, meta: null }));
         let res = parse(nextText);
-        if (questionWise) {
-            setQuestionWiseChosen(true);
-            if (res.valid && res.parsed.question_wise === undefined) {
-                nextText = JSON.stringify({ question_wise: true, ...res.parsed }, null, 2);
-                res = parse(nextText);
-            }
+        if (questionWise) setQuestionWiseChosen(true);
+        // Switched off is written too, or the exam would be saved with the default.
+        if ((questionWise || !questionWiseChosen) && res.valid && res.parsed.question_wise === undefined) {
+            nextText = JSON.stringify({ question_wise: questionWise, ...res.parsed }, null, 2);
+            res = parse(nextText);
         }
         onChange && onChange(nextText, res);
     };

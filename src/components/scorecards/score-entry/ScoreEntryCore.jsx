@@ -135,6 +135,26 @@
         return sections;
     }
 
+    // ---------- answer text and figures ----------
+    // In an answer key, **term** is a highlighted term. A figure is an <svg> in `svg` (text or list) or inside a text.
+    const SVG = /<svg[\s\S]*?<\/svg>/gi;
+    function figuresOf(q) {
+        const texts = [q.svg, q.question, q.options, q.answer, q.valuation_scheme].flat().map((x) => (x && typeof x === 'object' ? x.step || x.point : x));
+        return [...new Set(texts.flatMap((x) => String(x || '').match(SVG) || []))];
+    }
+    // As a picture, so nothing inside a figure can run. Written again by the browser, because a picture must be correct XML.
+    const svgUrl = (svg) => `data:image/svg+xml;utf8,${encodeURIComponent(new XMLSerializer().serializeToString(new DOMParser().parseFromString(svg, 'text/html').querySelector('svg')))}`;
+    const Figures = ({ q }) => figuresOf(q).map((svg, i) => <img key={i} className="se-figure" src={svgUrl(svg)} alt="Figure" />);
+    function writeText(el, text) {
+        el.textContent = '';
+        text.split(/\*\*([\s\S]+?)\*\*/).forEach((part, i) => {
+            if (i % 2 === 0) { el.append(part); return; }
+            const mark = document.createElement('mark');
+            mark.textContent = part;
+            el.append(mark);
+        });
+    }
+
     // ---------- math text ----------
     // React never owns the children of this span, so MathJax can rewrite them safely.
     let mathBatch = new Map(); // element -> its source text
@@ -153,7 +173,7 @@
             mathChain = mathChain.then(() => {
                 const live = batch.filter(([e]) => e.isConnected);
                 // Start from the source text, or anything already typeset would appear twice.
-                live.forEach(([e, text]) => { e.textContent = text; });
+                live.forEach(([e, text]) => writeText(e, text));
                 return live.length ? window.MathJax.typesetPromise(live.map(([e]) => e)) : null;
             }).catch(() => {});
         };
@@ -161,11 +181,11 @@
     }
     function MathText({ text, className }) {
         const ref = useRef(null);
-        const value = Array.isArray(text) ? text.join(', ') : String(text ?? '');
+        const value = (Array.isArray(text) ? text.join(', ') : String(text ?? '')).replace(SVG, '').trim();
         useEffect(() => {
             const el = ref.current;
             if (window.MathJax && window.MathJax.typesetClear) window.MathJax.typesetClear([el]);
-            el.textContent = value;
+            writeText(el, value);
             if (/\$|\\\(|\\\[/.test(value)) queueMath(el, value);
         }, [value]);
         return <span ref={ref} className={className} />;
@@ -208,6 +228,7 @@
             <div className="se-q-more">
                 {q.question && <p><MathText text={q.question} /></p>}
                 {q.answer && <p className="se-full-answer"><MathText text={q.answer} /></p>}
+                <Figures q={q} />
                 {Array.isArray(q.options) && q.options.length > 0 && (
                     <ul>{q.options.map((o, i) => <li key={i}><MathText text={o} /></li>)}</ul>
                 )}
@@ -240,6 +261,7 @@
                     <button type="button" className="se-q-text" aria-expanded={open}>
                         <span className="se-q-no">{label}</span>
                         <MathText className="se-q-answer" text={q.answer || q.question || 'No answer in key'} />
+                        {figuresOf(q).length > 0 && <span className="se-has-figure">Figure</span>}
                     </button>
                     <div className="se-q-slide">
                         <span className="se-q-mark"><b>{fmt(value)}</b>/{fmt(max)}</span>
@@ -407,17 +429,7 @@
         const [answer, setAnswer] = useState(null);         // blind mode: { item, title } of the answer on top
         const recordRef = useRef(record);
         const beforeTap = useRef(null);
-        // Sections start closed and one is open at a time. The open one scrolls to the top.
-        const [openSec, setOpenSec] = useState(null);
-        const openRef = useRef(null);
-        useLayoutEffect(() => {
-            const el = openRef.current;
-            const box = el && el.closest('.se-scroll');
-            if (!box) return;
-            const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top;
-            const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            box.scrollTo({ top: box.scrollTop + top, behavior: calm ? 'auto' : 'smooth' });
-        }, [openSec]);
+        const [closed, setClosed] = useState([]);           // the subjects closed by hand; all start open
 
         // The slider opens at the bottom: move the held block up when it would be covered.
         const sliderRef = useRef(null);
@@ -439,7 +451,7 @@
 
         const commit = (next) => {
             const rec = { set: setIdx, marks, manual, saved: null, ...next };
-            if (next.set !== undefined) { setSetIdx(next.set); setOpenSec(null); setSliding(null); }
+            if (next.set !== undefined) { setSetIdx(next.set); setClosed([]); setSliding(null); }
             if (next.marks !== undefined) setMarks(next.marks);
             if (next.manual !== undefined) setManual(next.manual);
             setDirty(true);
@@ -481,7 +493,7 @@
         const [runOn, setRunOn] = useState(() => readLs(LS.runOn, false));
         const switchNumbers = () => { writeLs(LS.runOn, !runOn); setRunOn(!runOn); };
         const onTap = useTaps();
-        const switchBlind = () => { writeLs(LS.blind, !blind); setBlind(!blind); setSliding(null); setOpenSec(null); };
+        const switchBlind = () => { writeLs(LS.blind, !blind); setBlind(!blind); setSliding(null); };
         const labelOf = (it) => (runOn && sections.length > 1 ? String(it.index + 1) : it.label);
         const whereOf = (sec) => (sections.length > 1 && sec.subject ? `${sec.subject} ` : '');
         const slidingSec = blind && !byTotal && sliding !== null ? sections.find((sec) => sec.items.some((it) => it.index === sliding)) : null;
@@ -529,7 +541,7 @@
                     <TotalPad max={student.max} value={manual || ''} onChange={(v) => commit({ manual: v })} />
                 )) : (
                     sections.map((sec, si) => {
-                        const isOpen = blind || sections.length === 1 || openSec === si;
+                        const isOpen = blind || sections.length === 1 || !closed.includes(si);
                         const tickSection = () => { setSliding(null); toggleSection(sec.items); };
                         const title = (
                             <>
@@ -542,13 +554,13 @@
                             </>
                         );
                         return (
-                        <div key={`${setKey}-${si}`} className="se-section" ref={openSec === si ? openRef : null}>
+                        <div key={`${setKey}-${si}`} className="se-section">
                             {(sections.length > 1 || (blind && sec.subject)) && (
                                 <h3>
                                     {blind ? (
                                         <button type="button" className="se-sec-name" onClick={tickSection}>{title}</button>
                                     ) : (
-                                        <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={(e) => onTap(e, si, () => setOpenSec(isOpen ? null : si), tickSection)}>
+                                        <button type="button" className="se-sec-toggle" aria-expanded={isOpen} onClick={(e) => onTap(e, si, () => setClosed(isOpen ? [...closed, si] : closed.filter((x) => x !== si)), tickSection)}>
                                             <Icon d={DOWN} size={18} />
                                             {title}
                                         </button>

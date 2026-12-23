@@ -14,8 +14,6 @@
 .se-root ul, .se-root ol { list-style: none; margin: 0; padding: 0; }
 .se-root h1, .se-root h2, .se-root p { margin: 0; }
 .se-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px 8px 68px; overscroll-behavior: contain; overflow-anchor: none; }
-/* room below, so that even the last open section can scroll to the top */
-.se-scroll:has(.se-sec-toggle[aria-expanded=true]) { padding-bottom: calc(100vh - 240px); padding-bottom: calc(100dvh - 240px); }
 .se-note { padding: 14px 4px; color: var(--soft); }
 .se-icon-btn { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; color: var(--soft) !important; }
 
@@ -165,9 +163,12 @@
 .se-q-more { padding: 0 12px 8px 39px; font-size: 12.5px; color: #453f36; overflow-wrap: anywhere; }
 .se-full-answer { margin-top: 6px !important; font-weight: 700; color: var(--green); }
 .se-q-more p + ul, .se-q-more ul + ul { margin-top: 6px; }
+.se-root mark { padding: 0 2px; border-radius: 3px; background: #ffe98a; color: inherit; }
+.se-has-figure { flex: none; align-self: center; padding: 1px 6px; border-radius: 5px; background: #e8effb; color: var(--blue); font-size: 11px; font-weight: 700; }
+.se-figure { display: block; width: 100%; max-width: 420px; margin: 8px 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .se-scheme { border-left: 3px solid var(--line); padding-left: 10px !important; }
 .se-scheme li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
-.se-scheme li span { min-width: 0; }
+.se-scheme li span { min-width: 0; } .se-scheme b { flex: none; }
 
 /* blind mode: question numbers as blocks */
 .se-section h3:has(.se-sec-name) { min-height: 34px; }

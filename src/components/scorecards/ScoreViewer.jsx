@@ -70,6 +70,29 @@ function digitFromKeyCode(e) {
     return m ? m[1] : null;
 }
 
+// The answer key in Adaptive+: **term** is a highlighted term, and a figure is an <svg> in `svg` or inside a text.
+// The phone page has the same in ScoreEntryCore.jsx.
+const ANSWER_SVG = /<svg[\s\S]*?<\/svg>/gi;
+function AnswerText({ text }) {
+    const value = (Array.isArray(text) ? text.join(', ') : String(text ?? '')).replace(ANSWER_SVG, '').trim();
+    // MathJax rewrites what is inside, so another text needs a new span.
+    return (
+        <span key={value}>
+            {value.split(/\*\*([\s\S]+?)\*\*/).map((part, i) => (
+                i % 2 ? <mark key={i} style={{ padding: '0 2px', borderRadius: 3, background: '#ffe98a', color: 'inherit' }}>{part}</mark> : <React.Fragment key={i}>{part}</React.Fragment>
+            ))}
+        </span>
+    );
+}
+function AnswerFigures({ q }) {
+    const texts = [q.svg, q.question, q.options, q.answer, q.valuation_scheme].flat().map((x) => (x && typeof x === 'object' ? x.step || x.point : x));
+    // As a picture, so nothing inside a figure can run. Written again by the browser, because a picture must be correct XML.
+    return [...new Set(texts.flatMap((x) => String(x || '').match(ANSWER_SVG) || []))].map((svg, i) => (
+        <img key={i} alt="Figure" style={{ width: '100%', maxWidth: 420, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 6, padding: 4 }}
+            src={`data:image/svg+xml;utf8,${encodeURIComponent(new XMLSerializer().serializeToString(new DOMParser().parseFromString(svg, 'text/html').querySelector('svg')))}`} />
+    ));
+}
+
 // Downloads a ZIP with the latest exam report (PDF) of every selected class
 window.ReportZipButton = function ReportZipButton({ files, filesData }) {
     const { useState } = React;
@@ -4125,7 +4148,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                             Q{gq.q_no || (parseInt(apCurrentStep.label.slice(1), 10) + gIdx)}
                                         </Box>
                                         <Box component="span" sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
-                                            {gq.answer || '—'}
+                                            <AnswerText text={gq.answer || '—'} />
                                         </Box>
                                     </Box>
                                 ))}
@@ -4150,20 +4173,21 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 />
                             </Box>
                             <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: '#0f172a', lineHeight: 1.4, minWidth: 0, maxWidth: '100%', overflowX: 'auto', overflowWrap: 'anywhere' }}>
-                                {apCurrentQ.question}
+                                <AnswerText text={apCurrentQ.question} />
                             </Typography>
                             {apCurrentQ.answer && (
                                 <Typography sx={{ fontSize: 11.5, color: '#15803d', fontWeight: 700, bgcolor: 'rgba(22,163,74,0.08)', px: 0.9, py: 0.45, borderRadius: '5px', minWidth: 0, maxWidth: '100%', overflowX: 'auto', overflowWrap: 'anywhere' }}>
-                                    Ans: {apCurrentQ.answer}
+                                    Ans: <AnswerText text={apCurrentQ.answer} />
                                 </Typography>
                             )}
+                            <AnswerFigures q={apCurrentQ} />
                             {Array.isArray(apCurrentQ.valuation_scheme) && apCurrentQ.valuation_scheme.length > 0 && (
                                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, pt: 0.25, minWidth: 0, maxWidth: '100%' }}>
                                     {apCurrentQ.valuation_scheme.map((st, sIdx) => (
                                         <Chip
                                             key={sIdx}
                                             size="small"
-                                            label={`${st.step || st.point || 'Step'}: ${st.marks ?? ''}`}
+                                            label={<><AnswerText text={st.step || st.point || 'Step'} />: {st.marks ?? ''}</>}
                                             sx={{
                                                 height: 'auto',
                                                 minHeight: 20,
@@ -4180,7 +4204,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             )}
                             {typeof apCurrentQ.valuation_scheme === 'string' && apCurrentQ.valuation_scheme.trim() && (
                                 <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
-                                    Scheme: {apCurrentQ.valuation_scheme}
+                                    Scheme: <AnswerText text={apCurrentQ.valuation_scheme} />
                                 </Typography>
                             )}
                         </Box>

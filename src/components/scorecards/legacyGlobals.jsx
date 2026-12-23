@@ -134,6 +134,9 @@ RULES:
    - "marks": Numeric max marks for this question.
    - "valuation_scheme": Step-by-step marking breakdown / key points for awarding marks (array of {"step": "...", "marks": number} or concise rubric string; use MathJax LaTeX $...$ inside every "step" for formulas/equations/symbols).
    - "topic": Chapter or topic name.
+   - Use the wording and the terms of the latest NCERT textbooks (Class 11 and 12) in "answer" and in every "step".
+   - Highlight the terms that earn the marks with **double asterisks** in "answer" and "step" (a few words each, never whole sentences), so that a teacher can check an answer quickly.
+   - "svg": Only if the answer needs a diagram or graph: one complete <svg> element as a string, with a viewBox about 360 wide, labels of at least 12 units, single quotes for its attributes, no scripts and no external files. Otherwise leave it out.
 
 OUTPUT SCHEMA (strict JSON only):
 {
