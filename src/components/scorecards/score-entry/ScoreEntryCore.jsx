@@ -16,6 +16,9 @@
  *   downloadReports(files, onStep)      -> text for the user; downloads the latest exam reports of these files as a ZIP
  *   subscribe(callback)                 -> unsubscribe function; callback(what, files): data may have changed
  *                                          ('attendance': only the punches), in these files or in any when not given
+ *   watchAutoSend(show)                 -> unsubscribe function; show(status) gets the queue of scorecards
+ *   sending                             -> only where the server sends: { setup, choose, unsent, sendUnsent, stop, screen, button, newButton }
+ *   wifiLink()                          -> only on a server: the link for devices on the same Wi-Fi
  */
 (function () {
     const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React;
@@ -200,6 +203,8 @@
     const CLOSE = 'M6 6l12 12M18 6L6 18';
     const SEND = 'M21 3L10 14M21 3l-7 18-4-7-7-4z';
     const DOWN = 'M6 9l6 6 6-6';
+    const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
+    const WIFI = 'M3 9.5a13 13 0 0 1 18 0M6 12.8a8.6 8.6 0 0 1 12 0M9 16a4.3 4.3 0 0 1 6 0M12 19.4v.1';
     const BACK = 'M15 5l-7 7 7 7';
     const DOWNLOAD = 'M12 4v11M7 10.5l5 5 5-5M5 20h14';
 
@@ -719,18 +724,136 @@
         );
     }
 
-    // ---------- auto send ----------
-    // status: { on, offline, items: [{ status, note }] }, oldest card first. A waiting card has a note while the PC cannot send.
-    function SendingChip({ status }) {
-        if (!status || !status.on) return null;
+    // The link for devices without Tailscale. Browsers copy without asking only on a tap, so the link is read before.
+    function WifiLink({ api }) {
+        const [link, setLink] = useState('');
+        const [copied, setCopied] = useState(false);
+        useEffect(() => { api.wifiLink().then(setLink).catch(() => {}); }, [api]);
+        if (!link) return null;
+        const copy = () => {
+            const box = document.createElement('textarea');
+            box.value = link;
+            box.style.position = 'fixed';
+            box.style.opacity = '0';
+            document.body.appendChild(box);
+            box.select();
+            const done = document.execCommand('copy');
+            box.remove();
+            if (!done) { window.prompt('Wi-Fi link', link); return; }
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2000);
+        };
+        return <button type="button" className="se-icon-btn se-wifi" title="Copy Wi-Fi link" aria-label={copied ? 'Copied' : 'Copy Wi-Fi link'} onClick={copy}><Icon d={copied ? CHECK : WIFI} /></button>;
+    }
+
+    // ---------- sending ----------
+    const isOpen = (i) => i.status === 'waiting' || i.status === 'sending';
+    const SERVER_PHONE = 'this-phone';
+
+    // The screen of the ADB phone with a card that is ready: tap where the send button is.
+    function SendButtonPicker({ sending, task }) {
+        const [image, setImage] = useState('');
+        const [spot, setSpot] = useState(null);
+        const [busy, setBusy] = useState(false);
+        useEffect(() => { sending.screen(task).then(setImage).catch(() => {}); }, [sending, task]);
+        const tap = (e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            const [left, top] = [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height];
+            setSpot({ left, top, x: Math.round(left * e.currentTarget.naturalWidth), y: Math.round(top * e.currentTarget.naturalHeight) });
+        };
+        return (
+            <div className="se-sheet-back is-answer">
+                <div className="se-sheet se-screen" role="dialog" aria-modal="true" aria-label="Tap the send button">
+                    <h2>Tap the send button</h2>
+                    <div className="se-screen-box">
+                        {image ? <span><img src={`data:image/png;base64,${image}`} alt="Screen of the phone" onClick={tap} />{spot && <i style={{ left: `${spot.left * 100}%`, top: `${spot.top * 100}%` }} />}</span> : <p>Loading…</p>}
+                    </div>
+                    <button type="button" className="is-main" disabled={!spot || busy} onClick={() => { setBusy(true); sending.button(task, { x: spot.x, y: spot.y }).catch(() => setBusy(false)); }}>Send here</button>
+                </div>
+            </div>
+        );
+    }
+
+    function SendSheet({ sending, status, papers, onStatus, onNumber, onClose }) {
+        const [setup, setSetup] = useState(null);
+        const [count, setCount] = useState(null);
+        const [error, setError] = useState('');
         const items = status.items || [];
-        const open = items.filter((i) => i.status === 'waiting' || i.status === 'sending');
+        const open = items.filter(isOpen);
+        const state = items.map((i) => i.status).join();
+        const load = useCallback(() => { sending.setup().then((s) => { setSetup(s); setError(s.error || ''); }).catch((e) => setError(e.message)); }, [sending]);
+        useEffect(load, [load]);
+        useEffect(() => { sending.unsent(papers).then(setCount).catch((e) => setError(e.message)); }, [sending, papers, state]);
+        const run = (work) => work.then((s) => { setError(''); if (s && s.items) onStatus(s); }).catch((e) => setError(e.message));
+        const app = status.method === 'adb' ? 'adb' : 'adb_business';
+        const way = status.method === 'desktop' ? 'desktop' : setup && setup.device;
+        const ways = !setup ? [] : [
+            ...setup.devices.map((d) => ({ id: d.serial, name: d.serial === SERVER_PHONE ? 'Server phone' : d.model })),
+            ...(setup.desktop ? [{ id: 'desktop', name: 'WhatsApp Desktop' }] : []),
+        ];
+        if (setup && way && !ways.some((w) => w.id === way)) ways.unshift({ id: way, name: way === 'desktop' ? 'WhatsApp Desktop' : way.startsWith('app:') ? way.split(':')[1] : way, away: true });
+        const choose = (change) => run(sending.choose({ on: status.on, method: status.method, ...change }).then((s) => { load(); return s; }));
+        const problems = items.filter((i) => i.status === 'failed' || i.status === 'no_number').reverse();
+        const now = open.find((i) => i.status === 'sending') || open[0];
+        const usesAdb = way && way !== 'desktop' && way !== SERVER_PHONE;
+        const waiting = count === null ? 0 : Math.max(0, count - open.filter((i) => papers.some((p) => p.file === i.file && p.header === i.header)).length);
+        return (
+            <div className="se-sheet-back is-answer" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+                <div className="se-sheet se-send" role="dialog" aria-modal="true" aria-label="Scorecards">
+                    <header><h2>Scorecards</h2><button type="button" className="se-icon-btn" autoFocus aria-label="Close" onClick={onClose}><Icon d={CLOSE} /></button></header>
+                    <button type="button" className="se-switch" role="switch" aria-checked={Boolean(status.on)} onClick={() => choose({ on: !status.on })}><span>Auto send</span><i /></button>
+                    <div className="se-ways" role="radiogroup" aria-label="Send with">
+                        {ways.map((w) => (
+                            <button key={w.id} type="button" role="radio" aria-checked={w.id === way} onClick={() => choose(w.id === 'desktop' ? { method: 'desktop' } : { method: app, device: w.id })}>
+                                <span>{w.name}</span>{w.away && <small>not connected</small>}
+                            </button>
+                        ))}
+                        {!setup && !error && <p>Loading…</p>}
+                    </div>
+                    {usesAdb && (
+                        <div className="se-apps" role="radiogroup" aria-label="WhatsApp">
+                            {[['adb', 'WhatsApp'], ['adb_business', 'Business']].map(([id, name]) => (
+                                <button key={id} type="button" role="radio" aria-checked={id === app} onClick={() => choose({ method: id })}>{name}</button>
+                            ))}
+                            {!way.startsWith('app:') && <button type="button" className="se-spot" title="The next card asks for the send button" disabled={!setup || !setup.button} onClick={() => run(sending.newButton().then(load))}>{setup && !setup.button ? 'Send button: next card' : 'Reset send button'}</button>}
+                        </div>
+                    )}
+                    {error && <div role="alert">{error}</div>}
+                    {now && (
+                        <div className="se-queue" role="status">
+                            <span><b>{now.name}</b>{now.status === 'sending' ? 'Sending' : now.note || 'Waiting'}</span>
+                            <span className="se-count">{open.length}</span>
+                            <button type="button" onClick={() => run(sending.stop())}>Stop</button>
+                        </div>
+                    )}
+                    {problems.length > 0 && (
+                        <ul className="se-problems">
+                            {problems.map((i) => (
+                                <li key={`${i.file}|${i.header}|${i.name}`}>
+                                    <span><b>{i.name}</b>{i.note}</span>
+                                    {i.status === 'no_number' && <button type="button" onClick={() => onNumber({ file: i.file, name: i.name })}>Add number</button>}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <button type="button" className="is-main" disabled={!waiting} onClick={() => run(sending.sendUnsent(papers))}>{count === null ? 'Send unsent' : waiting ? `Send ${waiting} unsent` : 'No unsent cards'}</button>
+                </div>
+            </div>
+        );
+    }
+
+    // status: { on, offline, items: [{ status, note }] }, oldest card first. A waiting card has a note while the PC cannot send.
+    function SendingChip({ status, onOpen }) {
+        if (!status || (!status.on && !onOpen)) return null;
+        const items = status.items || [];
+        const open = items.filter(isOpen);
         const last = items.filter((i) => i.status === 'sent' || i.status === 'failed').pop();
         const [look, text, title] = status.offline ? ['off', 'PC offline', 'Auto send is on, but the PC is not answering']
             : open.length && !open.some((i) => i.status === 'sending') && open.some((i) => i.note) ? ['wait', `Waiting ${open.length}`, open.find((i) => i.note).note]
             : open.length ? ['busy', `Sending ${open.length}`, `${open.length} scorecards to send`]
             : last && last.status === 'failed' ? ['fail', 'Not sent', 'The last scorecard was not sent. See the dashboard.']
-            : ['on', 'Auto', 'Auto send is on'];
+            : status.on ? ['on', 'Auto', 'Auto send is on'] : ['off', 'Send', 'Auto send is off'];
+        if (onOpen) return <button type="button" className={`se-sending is-${look}`} title={title} aria-label={`Scorecards: ${title}`} onClick={onOpen}><Icon d={SEND} size={13} />{text}</button>;
         return <span className={`se-sending is-${look}`} role="status" title={title} aria-label={title}><Icon d={SEND} size={13} />{text}</span>;
     }
 
@@ -758,6 +881,7 @@
         const [lastSet, setLastSet] = useState(0);
         const [toast, setToast] = useState(null);
         const [autoSend, setAutoSend] = useState(null);
+        const [sendOpen, setSendOpen] = useState(false);
         const [asking, setAsking] = useState(null);         // the student whose parent's number is missing
         const skippedRef = useRef(new Set());
         const [queue, setQueue] = useState([]);
@@ -952,6 +1076,7 @@
             });
             }).filter((s) => s.name).sort((a, b) => a.name.localeCompare(b.name));
         }, [data, exam, batch, queue, absent]);
+        const papersToSend = useMemo(() => (exam ? exam.papers.map((p) => ({ file: p.file, header: p.header })) : []), [exam]);
         const awayCount = everyone.filter((s) => s.away).length;
         const students = useMemo(() => (showAbsent ? everyone : everyone.filter((s) => !s.away)), [everyone, showAbsent]);
 
@@ -1076,6 +1201,7 @@
                     <header className="se-pick-head">
                         {(batch || onExit) && <button type="button" className="se-icon-btn" aria-label="Back" onClick={() => (batch ? setChoosing(header ? '' : 'exam') : onExit())}><Icon d={BACK} /></button>}
                         <h1>Which class?</h1>
+                        {api.wifiLink && <WifiLink api={api} />}
                     </header>
                     {loadErrors.files && <div className="se-error">Couldn't load classes. {loadErrors.files}<button type="button" onClick={loadFiles}>Try again</button></div>}
                     {!files && !loadErrors.files && <p className="se-note">Loading classes…</p>}
@@ -1125,7 +1251,7 @@
                     <div className="se-top-row">
                         <button type="button" className="se-where" onClick={() => setChoosing('class')} aria-label="Change class"><b>{batch}</b></button>
                         <button type="button" className="se-where is-exam" onClick={() => setChoosing('exam')} aria-label="Change exam">{exam ? examLabel(exam.main) : '…'}</button>
-                        <SendingChip status={autoSend} />
+                        <SendingChip status={autoSend} onOpen={api.sending ? () => setSendOpen(true) : null} />
                         <span className="se-progress" role="status">{saving > 0 ? `Saving ${saving}…` : `${entered}/${students.length}`}</span>
                     </div>
                     <div className="se-bar"><i style={{ width: `${students.length ? (entered / students.length) * 100 : 0}%` }} /></div>
@@ -1224,6 +1350,8 @@
                         {toast.id && <button type="button" onClick={() => { openStudent(toast.id); setToast(null); }}>Edit</button>}
                     </div>
                 )}
+                {sendOpen && autoSend && !asking && <SendSheet sending={api.sending} status={autoSend} papers={papersToSend} onStatus={setAutoSend} onNumber={setAsking} onClose={() => setSendOpen(false)} />}
+                {api.sending && autoSend && autoSend.calibrate && <SendButtonPicker key={autoSend.calibrate} sending={api.sending} task={autoSend.calibrate} />}
                 {asking && <NumberSheet key={asking.name} student={asking} onSave={saveNumber} onClose={() => closeAsking(true)} />}
             </div>
         );
