@@ -298,7 +298,14 @@
     function QuestionBlock({ label, name, max, value, active, onChange, onHold, onDouble }) {
         const tapped = useRef(0);                   // when: the first tap counts at once, a second one takes it back
         const press = useRef(null);                 // { x, from, timer, held }
-        useEffect(() => () => clearTimeout(press.current && press.current.timer), []);
+        const root = useRef(null);
+        useEffect(() => {
+            // While the held finger sets marks, the row of blocks must not scroll sideways. React's own touch events cannot stop it.
+            const stay = (e) => { if (press.current && press.current.held && e.cancelable) e.preventDefault(); };
+            const el = root.current;
+            el.addEventListener('touchmove', stay, { passive: false });
+            return () => { el.removeEventListener('touchmove', stay); clearTimeout(press.current && press.current.timer); };
+        }, []);
         const state = value >= max ? 'full' : value > 0 ? 'part' : 'none';
         const hold = (el, id) => {
             const p = press.current;
@@ -340,7 +347,7 @@
         };
         return (
             <button
-                type="button" className={`se-block is-${state}${active ? ' is-active' : ''}`} style={{ '--fill': `${(value / max) * 100}%` }}
+                ref={root} type="button" className={`se-block is-${state}${active ? ' is-active' : ''}`} style={{ '--fill': `${(value / max) * 100}%` }}
                 aria-label={`${name}, ${fmt(value)} of ${fmt(max)}`} aria-pressed={state === 'full'}
                 onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClick={click}
                 onContextMenu={(e) => { e.preventDefault(); hold(e.currentTarget); }}
@@ -580,7 +587,7 @@
                                 </h3>
                             )}
                             {blind ? (
-                                <div className="se-blocks">
+                                <div className={`se-blocks${sec.items.length > 6 ? ' is-many' : ''}`}>
                                     {sec.items.map((it) => (
                                         <QuestionBlock
                                             key={it.index} label={labelOf(it)} name={`${whereOf(sec)}question ${labelOf(it)}`} max={questionMax(it.q)}

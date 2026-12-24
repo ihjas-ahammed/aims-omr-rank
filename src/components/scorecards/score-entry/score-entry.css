@@ -176,6 +176,12 @@
 .se-sec-name + .se-tick-all { height: 26px; }
 .se-sec-name + .se-tick-all::before { inset: -4px -8px; }
 .se-blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(54px, 1fr)); gap: 6px; padding: 7px 10px 8px; border-top: 1px solid var(--line); }
+@media (max-width: 640px) { /* up to 6 questions share the width, more scroll sideways */
+  .se-blocks { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .se-blocks.is-many { grid-auto-columns: 54px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .se-blocks.is-many::-webkit-scrollbar { display: none; }
+  .se-root .is-many .se-block { touch-action: pan-x pan-y; }
+}
 .se-root .se-block { position: relative; height: 46px; padding: 0 0 13px; border: 1.5px solid #cfc8ba; border-radius: 10px; background: var(--card); font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .se-root .se-block.is-full { background: var(--green); border-color: var(--green); color: #fff; }
 .se-root .se-block.is-part { border-color: var(--amber); background: linear-gradient(to right, #fbdfae var(--fill), #fdf6e7 var(--fill)); color: #7c3a06; }
