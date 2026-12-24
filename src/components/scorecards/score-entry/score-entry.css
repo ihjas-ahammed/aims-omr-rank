@@ -142,7 +142,7 @@
 .se-tick-all::before { content: ""; position: absolute; inset: -5px -8px; }
 .se-tick-all[aria-pressed=true] { background: var(--green) !important; border-color: var(--green) !important; color: #fff !important; }
 /* a double tap gives full marks, so it must not zoom or select text */
-.se-q, .se-sec-toggle, .se-sec-name { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.se-q, .se-sec-toggle, .se-sec-name, .se-list button, .se-card-head { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .se-q { border-top: 1px solid var(--line); }
 .se-q-main { display: grid; grid-template-columns: minmax(0, 1fr) 76px 40px; align-items: center; gap: 8px; padding: 3px 8px 3px 12px; }
 .se-q.is-full { background: #f0f8f1; }

@@ -421,7 +421,7 @@
         );
     }
 
-    function StudentCard({ student, exam, sets, keyState, questionWise, record, defaultSet, onRecord, onSave, onSkip, onClose, onTouch }) {
+    function StudentCard({ student, exam, sets, keyState, questionWise, record, defaultSet, onRecord, onSave, onFullMarks, onSkip, onClose, onTouch }) {
         // A stored breakdown is only trusted if it was never saved, or still matches the saved score.
         const usable = record && (record.saved === null || sameScore(record.saved, student.score));
         const [setIdx, setSetIdx] = useState(Math.min(usable ? record.set : defaultSet, Math.max(0, sets.length - 1)));
@@ -506,7 +506,7 @@
         return (
             <section className="se-card" aria-label={student.name}>
                 <header className="se-card-head">
-                    <div>
+                    <div onClick={(e) => onTap(e, 'student', () => {}, () => { if (student.score === '' && keyState !== 'loading') onFullMarks(setIdx); })}>
                         <h2>{student.name}</h2>
                         <p>
                             No. {student.no}
@@ -884,6 +884,8 @@
         const [sendOpen, setSendOpen] = useState(false);
         const [asking, setAsking] = useState(null);         // the student whose parent's number is missing
         const skippedRef = useRef(new Set());
+        const onTap = useTaps();
+        const doubledRef = useRef(0);                       // when: a third quick tap must not reach the student who moved up
         const [queue, setQueue] = useState([]);
 
         const searchRef = useRef(null);
@@ -1005,7 +1007,7 @@
                         publishQueue();
                         return;
                     }
-                    const res = await api.writeCell(item.file, found[0], col, item.value, { name: item.name, header: item.header }, item.questions);
+                    const res = await api.writeCell(item.file, found[0], col, item.value, { name: item.name, header: item.header }, item.questions, item.send);
                     if (!res || res.error || res.success === false) throw new Error((res && res.error) || 'The score was not saved.');
                     changeRef.current[item.file] = (changeRef.current[item.file] || 0) + 1;
                     setData((all) => {
@@ -1139,20 +1141,42 @@
                 || !sameScore(fmt(saved.marks.reduce((sum, m) => sum + m, 0)), s.score)) return own;
             return { set, marks: { [marksKey(sets, set)]: { ...saved.marks } }, manual: null, saved: s.score };
         };
-        const save = (student, value, rec) => {
+        // quick: full marks by a double tap. Its card goes out also while auto send is off, and the message offers Undo.
+        const save = (student, value, rec, quick, stay) => {
             const { file, header } = student.paper;
             const { sets, questionWise } = keyFor(student);
+            const before = recordOf(student);
             keepRecord(student, { ...rec, saved: value });
             setLastSet(rec.set);
             // A question without a tick counts 0, as in the total.
             const questions = questionWise && rec.manual === null && value !== 'A'
                 ? { set: sets[rec.set].key, marks: sets[rec.set].questions.map((_, i) => (rec.marks[marksKey(sets, rec.set)] || {})[i] || 0) } : undefined;
-            enqueue({ questions, id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
-            setToast({ id: student.id, text: `${student.name}: ${value === 'A' ? 'Absent' : student.paper.max > 0 ? `${value} / ${fmt(student.paper.max)}` : value}` });
-            startSearch(true);
+            enqueue({ questions, send: quick, id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
+            setToast({ id: student.id, text: `${student.name}: ${value === 'A' ? 'Absent' : student.paper.max > 0 ? `${value} / ${fmt(quick ? student.max : student.paper.max)}` : value}`, undo: quick && { student, value, before } });
+            if (!stay) startSearch(true);
             if (Number(value) > 0 && student.phone.replace(/\D/g, '').length < 10 && !skippedRef.current.has(`${file}|${student.name}`)) {
-                Promise.resolve(api.sendsCards ? api.sendsCards() : true).then((sends) => { if (sends) setAsking({ file, name: student.name }); }).catch(() => {});
+                Promise.resolve(api.sendsCards && !(quick && api.sending) ? api.sendsCards() : true).then((sends) => { if (sends) setAsking({ file, name: student.name }); }).catch(() => {});
             }
+        };
+        const fullMarks = (s, setNo, stay) => {
+            const { state, sets } = keyFor(s);
+            if (s.score !== '' || !(s.max > 0) || s.registered === false || state === 'loading') { openStudent(s.id); return; }
+            doubledRef.current = performance.now();
+            const set = Math.min(setNo, Math.max(0, sets.length - 1));
+            const marks = sets.length ? sets[set].questions.map(questionMax) : [];
+            const whole = marks.length > 0 && sameScore(fmt(marks.reduce((sum, m) => sum + m, 0)), fmt(s.max));      // not with "answer any 5"
+            save(s, fmt(s.max), { set, marks: whole ? { [marksKey(sets, set)]: { ...marks } } : {}, manual: whole ? null : fmt(s.max) }, true, stay);
+        };
+        const undoFullMarks = ({ student, value, before }) => {
+            keepRecord(student, before);
+            enqueue({ id: student.id, file: student.paper.file, header: student.paper.header, name: student.name, phone: student.phone, value: '', expected: [value], status: 'saving', error: '' });
+            setAsking(null);
+            setToast(null);
+        };
+        const tapStudent = (e, s) => {
+            if (e.timeStamp - doubledRef.current < 500) return;
+            if (s.score !== '') openStudent(s.id);
+            else onTap(e, s.id, () => openStudent(s.id), () => fullMarks(s, lastSet, !query.trim() && !path.length));
         };
         const closeAsking = (skipped) => {
             if (skipped) skippedRef.current.add(`${asking.file}|${asking.name}`);
@@ -1169,7 +1193,7 @@
         };
         useEffect(() => {
             if (!toast) return undefined;
-            const t = setTimeout(() => setToast(null), 5000);
+            const t = setTimeout(() => setToast(null), toast.undo ? 8000 : 5000);      // the card waits 10 seconds
             return () => clearTimeout(t);
         }, [toast]);
 
@@ -1302,6 +1326,7 @@
                             onRecord={(rec) => keepRecord(active, rec)}
                             onTouch={() => { if (selected !== active.id) setSelected(active.id); }}
                             onSave={(value, rec) => save(active, value, rec)}
+                            onFullMarks={(set) => fullMarks(active, set)}
                             onSkip={() => startSearch(true)}
                             onClose={() => startSearch(false)}
                         />
@@ -1328,7 +1353,7 @@
                                     const draft = rec && rec.saved === null;
                                     return (
                                         <li key={s.id}>
-                                            <button type="button" onClick={() => openStudent(s.id)}>
+                                            <button type="button" onClick={(e) => tapStudent(e, s)}>
                                                 <span className="se-no">{s.no}</span>
                                                 <span className="se-name">{s.name}</span>
                                                 {s.group && <span className="se-group">{s.group}</span>}
@@ -1347,7 +1372,8 @@
                 {toast && !active && !problems.some((p) => p.id === toast.id) && (
                     <div className="se-toast" role="status">
                         <span>{toast.text}</span>
-                        {toast.id && <button type="button" onClick={() => { openStudent(toast.id); setToast(null); }}>Edit</button>}
+                        {toast.undo ? <button type="button" onClick={() => undoFullMarks(toast.undo)}>Undo</button>
+                            : toast.id && <button type="button" onClick={() => { openStudent(toast.id); setToast(null); }}>Edit</button>}
                     </div>
                 )}
                 {sendOpen && autoSend && !asking && <SendSheet sending={api.sending} status={autoSend} papers={papersToSend} onStatus={setAutoSend} onNumber={setAsking} onClose={() => setSendOpen(false)} />}
