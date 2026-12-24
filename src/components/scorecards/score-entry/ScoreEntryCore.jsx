@@ -851,16 +851,17 @@
 
     // status: { on, offline, items: [{ status, note }] }, oldest card first. A waiting card has a note while the PC cannot send.
     function SendingChip({ status, onOpen }) {
-        if (!status || (!status.on && !onOpen)) return null;
+        if (!status || (!status.on && !onOpen && !status.spare)) return null;
         const items = status.items || [];
         const open = items.filter(isOpen);
         const last = items.filter((i) => i.status === 'sent' || i.status === 'failed').pop();
-        const [look, text, title] = status.offline ? ['off', 'PC offline', 'Auto send is on, but the PC is not answering']
+        const [look, text, title] = status.spare ? ['wait', 'Spare', 'The main server is away. It sends the cards when it is back']
+            : status.offline ? ['off', 'PC offline', 'Auto send is on, but the PC is not answering']
             : open.length && !open.some((i) => i.status === 'sending') && open.some((i) => i.note) ? ['wait', `Waiting ${open.length}`, open.find((i) => i.note).note]
             : open.length ? ['busy', `Sending ${open.length}`, `${open.length} scorecards to send`]
             : last && last.status === 'failed' ? ['fail', 'Not sent', 'The last scorecard was not sent. See the dashboard.']
             : status.on ? ['on', 'Auto', 'Auto send is on'] : ['off', 'Send', 'Auto send is off'];
-        if (onOpen) return <button type="button" className={`se-sending is-${look}`} title={title} aria-label={`Scorecards: ${title}`} onClick={onOpen}><Icon d={SEND} size={13} />{text}</button>;
+        if (onOpen && !status.spare) return <button type="button" className={`se-sending is-${look}`} title={title} aria-label={`Scorecards: ${title}`} onClick={onOpen}><Icon d={SEND} size={13} />{text}</button>;
         return <span className={`se-sending is-${look}`} role="status" title={title} aria-label={title}><Icon d={SEND} size={13} />{text}</span>;
     }
 
