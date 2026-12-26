@@ -86,3 +86,18 @@
 .nc-heard i.is-on { background: var(--red); }
 .nc-heard .is-ok { color: var(--green); }
 .nc-heard .is-err { color: var(--red); }
+
+/* leave notes of each teacher */
+.nc-root .nc-teacher { width: auto; min-height: 36px; min-width: 44px; padding: 0 10px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); font-size: 12.5px; font-weight: 800; }
+.nc-root .nc-teacher[aria-pressed=true] { background: var(--green); border-color: var(--green); color: #fff; }
+.nc-root .nc-teacher.is-filter[aria-pressed=true] { background: var(--ink); border-color: var(--ink); }
+.nc-teacher small { font-size: 12px; font-weight: 800; color: var(--red); }
+.nc-teacher[aria-pressed=true] small { color: #ffb4ad; }
+.nc-row-teachers { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 8px 46px; }
+.nc-row-teachers .nc-teacher[aria-pressed=false] { border-color: #e3aaa5; color: var(--red); }
+.nc-on-leave.is-part { background: #b45309; }
+.nc-pickers { display: grid; justify-items: start; gap: 8px; margin-bottom: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.nc-picker { display: flex; align-items: baseline; gap: 10px; }
+.nc-picker > b { flex: none; width: 22px; font-weight: 800; }
+.nc-picker > div { display: flex; flex-wrap: wrap; gap: 5px; }
+.nc-picker input { width: 70px; height: 36px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); font: inherit; font-size: 16px; font-weight: 700; text-transform: uppercase; }

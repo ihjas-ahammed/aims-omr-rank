@@ -1,5 +1,6 @@
 import React from 'react';
 import { AttendanceStudent, LeaveVerifiedEntry, NoteProgressMap, NoteSummary } from '../../../services/noteCheckingService';
+import { missingTeachers } from './LeaveTeachers';
 import { getSubjectsForBatch, NCERTSubject } from '../../../data/ncertSyllabusData';
 import {
   ALL, DoneItem, PartialGroup, PRINT_BAR, STATUS_BAR, STATUS_PRINT, Status, SubjectStat,
@@ -28,6 +29,7 @@ interface NotePrintSheetProps {
   leaveDay: string;
   leaveDayMap: Record<string, LeaveVerifiedEntry>;
   leaveRows: { ok: AttendanceStudent[]; pending: AttendanceStudent[] };
+  teachersOf: (batch: string) => string[];
   // partial checks
   partialGroups: PartialGroup[];
   partialStudentCount: number;
@@ -43,7 +45,7 @@ interface NotePrintSheetProps {
 // The sheet for paper and PDF: real A4 pages with normal page breaks.
 export default function NotePrintSheet({
   printMode, pdfBusy, sheetRef, batch, printList, subjectFilter, incompleteOnly, statsOf, summaries, batchAvg, overallStatus,
-  leaveDay, leaveDayMap, leaveRows, partialGroups, partialStudentCount, selected, subjects, progress, doneByDay, doneCount, totalChapters
+  leaveDay, leaveDayMap, leaveRows, teachersOf, partialGroups, partialStudentCount, selected, subjects, progress, doneByDay, doneCount, totalChapters
 }: NotePrintSheetProps) {
   const printedOn = new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const batches = batchesOf(batch).filter(b => printList.some(s => s.batch === b));
@@ -89,13 +91,17 @@ export default function NotePrintSheet({
           <p className="text-[12px] text-gray-700 mb-3">
             Leave notes verified on <b>{dayLabel(leaveDay)}</b> • {leaveRows.ok.length} of {leaveRows.ok.length + leaveRows.pending.length} students.
           </p>
-          {leaveRows.ok.map((st, i) => (
+          {leaveRows.ok.map((st, i) => {
+            const missing = missingTeachers(leaveDayMap[st.enrollNumber], teachersOf(st.batch));
+            return (
             <div key={st.enrollNumber} className="np-avoid flex items-baseline gap-3 text-[13px] px-2 py-[3px] border-b border-gray-200">
               <span className="w-6 text-gray-500">{i + 1}</span>
               <b className="flex-1">{st.name}{batch === ALL && <span className="ml-2 font-normal text-gray-600">{st.batch}</span>}</b>
+              {missing.length > 0 && <span className="font-bold text-red-700">Missing {missing.join(', ')}</span>}
               <span className="text-gray-600">{timeLabel(leaveDayMap[st.enrollNumber].at)}</span>
             </div>
-          ))}
+            );
+          })}
         </>
       )}
 

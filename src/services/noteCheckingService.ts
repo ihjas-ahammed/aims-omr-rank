@@ -1,4 +1,4 @@
-import { rtdb } from './firebaseService';
+import { rtdb, getTeacherMappingsData, getTimetablesDataset } from './firebaseService';
 import { ref, get, set, update } from 'firebase/database';
 
 export interface AttendanceStudent {
@@ -301,6 +301,8 @@ export interface LeaveVerifiedEntry {
   at: string;
   name: string;
   batch: string;
+  // Teacher code -> time of the tick. Missing: the notes of all teachers were seen.
+  teachers?: Record<string, string>;
 }
 
 export async function fetchLeaveVerified(day: string): Promise<Record<string, LeaveVerifiedEntry>> {
@@ -309,10 +311,62 @@ export async function fetchLeaveVerified(day: string): Promise<Record<string, Le
   return (snap.val() as Record<string, LeaveVerifiedEntry>) || {};
 }
 
-export async function setLeaveVerified(student: AttendanceStudent, day: string, verified: boolean): Promise<void> {
+export async function setLeaveVerified(student: AttendanceStudent, day: string, entry: LeaveVerifiedEntry | null): Promise<void> {
   if (!rtdb) throw new Error('Firebase is not configured');
-  await set(
-    ref(rtdb, `${LEAVE_ROOT}/${day}/${student.enrollNumber}`),
-    verified ? { at: new Date().toISOString(), name: student.name, batch: student.batch } : null
-  );
+  await set(ref(rtdb, `${LEAVE_ROOT}/${day}/${student.enrollNumber}`), entry);
+}
+
+// The teachers that a class had on a day: note_leave_teachers/{day}/{batch} = ["ARJ", "MF"]
+const TEACHERS_ROOT = 'note_leave_teachers';
+
+export async function fetchLeaveTeachers(day: string): Promise<Record<string, string[]>> {
+  if (!rtdb) return {};
+  const snap = await get(ref(rtdb, `${TEACHERS_ROOT}/${day}`));
+  return Object.fromEntries(Object.entries(snap.val() || {}).map(([batch, codes]) => [batch, Object.values(codes as Record<string, string>)]));
+}
+
+export async function setLeaveTeachers(day: string, batch: string, codes: string[]): Promise<void> {
+  if (!rtdb) throw new Error('Firebase is not configured');
+  await set(ref(rtdb, `${TEACHERS_ROOT}/${day}/${batch}`), codes.length ? codes : null);
+}
+
+export interface TeacherCodes {
+  byDay: Record<string, string[]>;      // "2026-12-26|A1", from the timetable
+  byBatch: Record<string, string[]>;    // from the teacher log and all timetables
+  all: string[];
+}
+
+// A code is also a key in Firebase, which allows no . # $ / [ ]
+export const cleanCode = (text: unknown) => String(text || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+
+let teacherCodes: Promise<TeacherCodes> | null = null;
+
+export function fetchTeacherCodes(): Promise<TeacherCodes> {
+  teacherCodes ||= (async () => {
+    // Firestore can take very long on a bad line. The teacher log alone is enough to go on.
+    const soon = <T,>(answer: Promise<T>, otherwise: T) =>
+      Promise.race([answer.catch(() => otherwise), new Promise<T>(done => setTimeout(done, 4000, otherwise))]);
+    const [logs, timetables, mappings] = await Promise.all([
+      rtdb ? get(ref(rtdb, 'teacher_logs')).then(s => s.val() || {}).catch(() => ({})) : {},
+      soon(getTimetablesDataset(), { days: [] as any[] }),
+      soon(getTeacherMappingsData(), {} as Record<string, string>)
+    ]);
+    const byDay: Record<string, string[]> = {};
+    const byBatch: Record<string, string[]> = {};
+    const add = (to: Record<string, string[]>, key: string, text: unknown) => {
+      String(text || '').split(/[^A-Za-z0-9]+/).map(cleanCode).filter(Boolean).forEach(code => {
+        if (!(to[key] ||= []).includes(code)) to[key].push(code);
+      });
+    };
+    Object.values<any>(logs).forEach(log => {
+      add(byBatch, log.batch, log.lastTeacher);
+      Object.values<any>(log.subtopics || {}).forEach(s => s?.completed && add(byBatch, log.batch, s.teacherName));
+    });
+    timetables.days.forEach(d => (d?.classes || []).forEach((c: any) => (c?.subjects || []).forEach((s: any) => {
+      add(byDay, `${d.isoDate}|${c.class_name}`, s?.teacher_code);
+      add(byBatch, c.class_name, s?.teacher_code);
+    })));
+    return { byDay, byBatch, all: [...new Set([...Object.keys(mappings).map(cleanCode), ...Object.values(byBatch).flat()])].sort() };
+  })();
+  return teacherCodes;
 }

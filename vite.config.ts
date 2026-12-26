@@ -15,6 +15,8 @@ export default defineConfig(({mode}) => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    // notes.html: Note Checking alone, for the screen of the Android app
+    build: { rollupOptions: { input: { main: path.resolve(__dirname, 'index.html'), notes: path.resolve(__dirname, 'notes.html') } } },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.

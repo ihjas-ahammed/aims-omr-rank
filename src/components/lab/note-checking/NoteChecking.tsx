@@ -3,14 +3,14 @@ import { ArrowLeft, Search, Check, CheckCheck, RefreshCw, Loader2, Printer, Down
 import {
   AttendanceStudent, NoteProgressMap, NoteSummary, NOTE_BATCHES, NoteBatchConfig, LeaveVerifiedEntry,
   fetchAttendanceStudents, fetchNoteProgress, fetchAllNoteChapters, setChapterDone, setChapterPartial, setManyChaptersDone,
-  fetchNoteConfig, setIdealStudent, fetchLeaveVerified, setLeaveVerified
+  fetchNoteConfig, setIdealStudent, fetchLeaveVerified, setLeaveVerified, fetchLeaveTeachers, setLeaveTeachers
 } from '../../../services/noteCheckingService';
 import { getSubjectsForBatch } from '../../../data/ncertSyllabusData';
-import { exportSheetToPdf } from './pdfExport';
 import { matchChapter } from './voiceMatch';
 import VoiceSettingsPanel from './VoiceSettingsPanel';
 import { VoiceSettings, loadVoiceSettings, saveVoiceSettings } from './voiceSettings';
 import NotePrintSheet, { PrintMode } from './NotePrintSheet';
+import { TeacherPicker, TeacherTicks, missingTeachers, withTeacher } from './LeaveTeachers';
 import {
   ALL, DoneItem, PartialGroup, Status, SubjectStat, batchName, batchesOf, dayKey, dayLabel, fmtRanges, missingStatus, shortDate, timeLabel
 } from './noteUtils';
@@ -39,6 +39,9 @@ const writeLs = (key: string, value: string) => {
     localStorage.setItem(key, value);
   } catch { /* storage blocked: only for this visit */ }
 };
+
+// The screen of the Android app (notes.html) has no speech recognition.
+const CAN_LISTEN = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window;
 
 const SHORT: Record<string, string> = { Physics: 'Phy', Chemistry: 'Chem', Biology: 'Bio', Mathematics: 'Math' };
 
@@ -72,9 +75,14 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
   const [config, setConfig] = useState<Record<string, NoteBatchConfig>>({});
   // Leave notes verified: one tick per student per day; `leaveByDay[day][enroll]`.
   const today = dayKey(new Date().toISOString());
-  const [leaveDay, setLeaveDay] = useState(today);
+  const [pickedDay, setLeaveDay] = useState('');       // '': today, also after midnight
+  const leaveDay = pickedDay || today;
   const [leaveByDay, setLeaveByDay] = useState<Record<string, Record<string, LeaveVerifiedEntry>>>({});
-  const [leavePending, setLeavePending] = useState(false);
+  // The teachers that each class had: `teachersByDay[day][batch]`
+  const [teachersByDay, setTeachersByDay] = useState<Record<string, Record<string, string[]>>>({});
+  const [choosingTeachers, setChoosingTeachers] = useState(false);
+  const [leaveFilter, setLeaveFilter] = useState('');  // 'pending', or a teacher whose notes are missing
+  const loadedAt = useRef(0);
   const [pdfBusy, setPdfBusy] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -107,17 +115,19 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     setLoading(true);
     setError('');
     try {
-      const days = [...new Set([today, leaveDay])];
-      const [s, c, cfg, leave] = await Promise.all([
+      const [s, c, cfg, leave, teachers] = await Promise.all([
         fetchAttendanceStudents(forceRefresh),
         fetchAllNoteChapters(),
         fetchNoteConfig().catch(() => ({})),
-        Promise.all(days.map(fetchLeaveVerified)).catch(() => null)
+        fetchLeaveVerified(leaveDay).catch(() => null),
+        fetchLeaveTeachers(leaveDay).catch(() => null)
       ]);
+      loadedAt.current = Date.now();
       setStudents(s);
       setAllChapters(c);
       setConfig(cfg);
-      if (leave) setLeaveByDay(p => ({ ...p, ...Object.fromEntries(days.map((d, i) => [d, leave[i]])) }));
+      if (leave) setLeaveByDay(p => ({ ...p, [leaveDay]: leave }));
+      if (teachers) setTeachersByDay(p => ({ ...p, [leaveDay]: teachers }));
     } catch (e: any) {
       setError(e?.message || 'Failed to load students');
     } finally {
@@ -125,29 +135,75 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     }
   };
 
+  const readDay = useRef(leaveDay);
   useEffect(() => {
-    // today comes with load()
-    if (leaveDay !== today && !leaveByDay[leaveDay]) fetchLeaveVerified(leaveDay).then(m => setLeaveByDay(p => ({ ...p, [leaveDay]: m }))).catch(() => {});
+    if (readDay.current === leaveDay) return;          // the first day comes with load()
+    readDay.current = leaveDay;
+    setLeaveFilter('');
+    setChoosingTeachers(false);
+    fetchLeaveVerified(leaveDay).then(m => setLeaveByDay(p => ({ ...p, [leaveDay]: m }))).catch(e => setError(e?.message || 'Failed to load leave notes'));
+    fetchLeaveTeachers(leaveDay).then(m => setTeachersByDay(p => ({ ...p, [leaveDay]: m }))).catch(e => setError(e?.message || 'Failed to load teachers'));
   }, [leaveDay]);
 
-  const leaveToday = leaveByDay[today] || {};
-  // Today's leave tick of one student. Only this student goes back if saving fails.
-  const setLeave = async (st: AttendanceStudent, on: boolean) => {
-    const put = (value: boolean) =>
+  // The screen of the app stays open for days: read again when somebody comes back to it.
+  const comeBack = useRef(() => {});
+  comeBack.current = () => {
+    if (document.hidden || selected || Date.now() - loadedAt.current < 5 * 60 * 1000) return;
+    if (dayKey(new Date(loadedAt.current).toISOString()) !== dayKey(new Date().toISOString())) setLeaveDay('');
+    load();
+  };
+  useEffect(() => {
+    const back = () => comeBack.current();
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
+
+  const leaveDayMap = leaveByDay[leaveDay] || {};
+  const teachersOf = (b: string) => teachersByDay[leaveDay]?.[b] || [];
+  // The leave tick of one student on the open day. Only this student goes back if saving fails.
+  const saveLeave = async (st: AttendanceStudent, entry: LeaveVerifiedEntry | null) => {
+    const before = leaveDayMap[st.enrollNumber] || null;
+    const put = (value: LeaveVerifiedEntry | null) =>
       setLeaveByDay(p => {
-        const d = { ...(p[today] || {}) };
-        if (value) d[st.enrollNumber] = { at: new Date().toISOString(), name: st.name, batch: st.batch };
+        const d = { ...(p[leaveDay] || {}) };
+        if (value) d[st.enrollNumber] = value;
         else delete d[st.enrollNumber];
-        return { ...p, [today]: d };
+        return { ...p, [leaveDay]: d };
       });
-    put(on);
-    setToast({ student: st, on });
+    put(entry);
     try {
-      await setLeaveVerified(st, today, on);
+      await setLeaveVerified(st, leaveDay, entry);
     } catch (e: any) {
-      put(!on);
+      put(before);
       setToast(null);
       setError(`${st.name}: leave was not saved. ${e?.message || ''}`);
+    }
+  };
+  const leaveEntry = (st: AttendanceStudent, teachers?: Record<string, string>): LeaveVerifiedEntry =>
+    ({ at: new Date().toISOString(), name: st.name, batch: st.batch, ...(teachers && Object.keys(teachers).length ? { teachers } : {}) });
+  const isVerified = (st: AttendanceStudent) =>
+    !!leaveDayMap[st.enrollNumber] && missingTeachers(leaveDayMap[st.enrollNumber], teachersOf(st.batch)).length === 0;
+  // All teachers of the day at once
+  const setLeave = (st: AttendanceStudent, on: boolean) => {
+    setToast({ student: st, on });
+    const now = new Date().toISOString();
+    return saveLeave(st, on ? leaveEntry(st, Object.fromEntries(teachersOf(st.batch).map(code => [code, now]))) : null);
+  };
+  const tapTeacher = (st: AttendanceStudent, code: string) => {
+    const teachers = withTeacher(leaveDayMap[st.enrollNumber], teachersOf(st.batch), code);
+    return saveLeave(st, teachers && leaveEntry(st, teachers));
+  };
+  const chooseTeachers = async (b: string, codes: string[]) => {
+    const before = teachersOf(b);
+    const put = (value: string[]) => setTeachersByDay(p => ({ ...p, [leaveDay]: { ...(p[leaveDay] || {}), [b]: value } }));
+    put(codes);
+    setChoosingTeachers(true);
+    if (!codes.includes(leaveFilter) && leaveFilter !== 'pending') setLeaveFilter('');
+    try {
+      await setLeaveTeachers(leaveDay, b, codes);
+    } catch (e: any) {
+      put(before);
+      setError(e?.message || 'Teachers were not saved');
     }
   };
   useEffect(() => {
@@ -156,7 +212,6 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  const leaveDayMap = leaveByDay[leaveDay] || {};
   const leaveRows = useMemo(() => {
     const inBatch = students.filter(x => batchesOf(batch).includes(x.batch));
     const ok = inBatch.filter(x => leaveDayMap[x.enrollNumber]).sort((a, b) => a.name.localeCompare(b.name));
@@ -174,6 +229,7 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     setSelected(s);
     setProgress(allChapters[s.enrollNumber] || {});       // known from the list, then read again
     touched.current = false;
+    setChoosingTeachers(false);
     setProfileView('subject');
     setActiveSubject(getSubjectsForBatch(s.batch)[0]?.id || '');
     try {
@@ -192,7 +248,7 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     if (e.detail === 0) return openStudent(st);       // keyboard
     if (first?.id === st.enrollNumber) {
       navigator.vibrate?.(30);
-      return setLeave(st, !leaveToday[st.enrollNumber]);
+      return setLeave(st, !isVerified(st));
     }
     nameTap.current = {
       id: st.enrollNumber,
@@ -574,8 +630,10 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     setPrintMode(mode);
     // Give React a moment to render the print sheet, then open the browser print dialog (real A4 pages).
     setTimeout(() => {
+      const inApp = 'AimsFiles' in window;             // there print() does not wait for the dialog
+      if (inApp) window.addEventListener('afterprint', () => setPrintMode(null), { once: true });
       window.print();
-      setPrintMode(null);
+      if (!inApp) setPrintMode(null);
     }, 200);
   };
 
@@ -586,6 +644,7 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     setPdfBusy(true);
     setTimeout(async () => {
       try {
+        const { exportSheetToPdf } = await import('./pdfExport');
         const who = mode === 'student' ? selected?.name.replace(/\s+/g, '-') : batch === ALL ? 'all-batches' : batch;
         await exportSheetToPdf(
           sheetRef.current!,
@@ -643,6 +702,13 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
   );
   const spinner = <div className="nc-loading"><Loader2 className="animate-spin" size={24} aria-label="Loading" /></div>;
 
+  const teacherPickers = (batches: string[]) => (
+    <div className="nc-pickers">
+      {batches.map(b => <TeacherPicker key={b} batch={b} day={leaveDay} value={teachersOf(b)} onChange={codes => chooseTeachers(b, codes)} />)}
+      {batches.some(b => teachersOf(b).length > 0) && <button type="button" className="se-chip" onClick={() => setChoosingTeachers(false)}>Done</button>}
+    </div>
+  );
+
   // The PDF and print buttons of a screen
   const paperButtons = (mode: PrintMode, empty: boolean) => (
     <>
@@ -657,7 +723,7 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
     <NotePrintSheet
       {...{
         printMode, pdfBusy, sheetRef, batch, printList: pool, subjectFilter, incompleteOnly, statsOf, summaries, batchAvg, overallStatus,
-        leaveDay, leaveDayMap, leaveRows, partialGroups, partialStudentCount, selected, subjects, progress, doneByDay, doneCount, totalChapters
+        leaveDay, leaveDayMap, leaveRows, teachersOf, partialGroups, partialStudentCount, selected, subjects, progress, doneByDay, doneCount, totalChapters
       }}
     />
   );
@@ -692,7 +758,8 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
 
   // --- one student ---
   if (selected) {
-    const onLeave = !!leaveToday[selected.enrollNumber];
+    const onLeave = isVerified(selected);
+    const teachers = teachersOf(selected.batch);
     const isIdeal = config[selected.batch]?.idealEnroll === selected.enrollNumber;
     const subject = subjects.find(s => s.id === activeSubject);
     const chapterRow = (c: { id: string; number: number; title: string }, about?: string, when?: string) => {
@@ -729,12 +796,20 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
           <div className="se-scroll" ref={scrollRef}>
             {errorLine}
             <div className="nc-tools">
-              <button type="button" className="se-chip nc-leave" aria-pressed={onLeave} onClick={() => setLeave(selected, !onLeave)}>{onLeave && <Check size={14} strokeWidth={3} />}Leave</button>
+              <button type="button" className="se-chip nc-leave" aria-pressed={onLeave} onClick={() => setLeave(selected, !onLeave)}>{onLeave && <Check size={14} strokeWidth={3} />}Leave{leaveDay !== today && ` ${shortDate(`${leaveDay}T00:00:00`)}`}</button>
+              {teachers.length === 0 && !!teachersByDay[leaveDay] && <button type="button" className="se-chip" aria-pressed={choosingTeachers} onClick={() => setChoosingTeachers(!choosingTeachers)}>Teachers</button>}
               <button type="button" className="se-chip nc-half" aria-pressed={partialMode} onClick={() => setPartialMode(!partialMode)}>½ Partial</button>
-              <button type="button" className="se-chip nc-voice" aria-pressed={listening} onClick={listening ? stopListening : startListening}>{listening ? <MicOff size={15} /> : <Mic size={15} />}Voice</button>
-              <button type="button" className="se-chip" aria-label="Voice settings" aria-pressed={showVoiceSettings} onClick={() => setShowVoiceSettings(v => !v)}><Settings size={16} /></button>
+              {CAN_LISTEN && <button type="button" className="se-chip nc-voice" aria-pressed={listening} onClick={listening ? stopListening : startListening}>{listening ? <MicOff size={15} /> : <Mic size={15} />}Voice</button>}
+              {CAN_LISTEN && <button type="button" className="se-chip" aria-label="Voice settings" aria-pressed={showVoiceSettings} onClick={() => setShowVoiceSettings(v => !v)}><Settings size={16} /></button>}
               <button type="button" className="se-chip nc-ideal" aria-label={`Ideal student of ${selected.batch}`} title={`Ideal student of ${selected.batch}`} aria-pressed={isIdeal} onClick={toggleIdeal}><Star size={16} fill={isIdeal ? 'currentColor' : 'none'} /></button>
             </div>
+            {teachers.length > 0 && !choosingTeachers && (
+              <div className="nc-tools nc-teachers" role="group" aria-label="Teachers">
+                <TeacherTicks entry={leaveDayMap[selected.enrollNumber]} teachers={teachers} onTap={code => tapTeacher(selected, code)} />
+                <button type="button" className="nc-teacher" aria-label="Choose teachers" title="Choose teachers" onClick={() => setChoosingTeachers(true)}><Settings size={15} /></button>
+              </div>
+            )}
+            {choosingTeachers && teacherPickers([selected.batch])}
             {showVoiceSettings && <VoiceSettingsPanel value={voiceSettings} onChange={updateVoiceSettings} />}
             {(listening || voiceMsg) && (
               <div className="nc-heard" role="status">
@@ -795,20 +870,21 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
 
   // --- the list of a class ---
   const focusName = !typed && subjectFilter !== 'all' ? subjectFilter : '';
-  const row = (s: AttendanceStudent, right: React.ReactNode, below?: React.ReactNode, elsewhere = false) => (
+  const row = (s: AttendanceStudent, right: React.ReactNode, below?: React.ReactNode, elsewhere = false, after?: React.ReactNode) => (
     <li key={s.enrollNumber}>
       <button type="button" className="nc-row" onClick={e => tapName(s, e)}>
         <span className="se-no">{s.enrollNumber}</span>
         <span className="nc-main">
           <span className="nc-name">
             <span className="se-name">{s.name}</span>
-            {leaveToday[s.enrollNumber] && <span className="nc-on-leave">Leave</span>}
+            {leaveDayMap[s.enrollNumber] && <span className={`nc-on-leave${isVerified(s) ? '' : ' is-part'}`}>Leave</span>}
           </span>
           {below}
         </span>
         {(batch === ALL || elsewhere) && <span className="se-group">{s.batch}</span>}
         {right}
       </button>
+      {after}
     </li>
   );
   const studentRow = (elsewhere: boolean) => (s: AttendanceStudent) => {
@@ -837,7 +913,9 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
   };
   const incompleteIn = (name: string) =>
     students.filter(s => batchesOf(batch).includes(s.batch) && (statsOf[s.enrollNumber] || []).some(x => (name === 'all' || x.name === name) && x.missing.length > 0)).length;
-  const leaveList = leavePending ? leaveRows.pending : leaveRows.ok;
+  const leaveMissing = (code: string) => leaveRows.ok.filter(s => missingTeachers(leaveDayMap[s.enrollNumber], teachersOf(s.batch)).includes(code));
+  const leaveList = leaveFilter === 'pending' ? leaveRows.pending : leaveFilter ? leaveMissing(leaveFilter) : leaveRows.ok;
+  const dayTeachers = [...new Set(batchesOf(batch).flatMap(teachersOf))];
   const paperMode: PrintMode = listView === 'students' ? 'batch' : listView;
   const nothing = listView === 'students' ? pool.length === 0 : listView === 'partial' ? partialGroups.length === 0 : leaveRows.ok.length === 0;
 
@@ -883,12 +961,24 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
             <>
               <div className="nc-tools">
                 <input type="date" aria-label="Day" value={leaveDay} max={today} onChange={e => e.target.value && setLeaveDay(e.target.value)} />
-                {leaveDay !== today && <button type="button" className="se-chip" onClick={() => setLeaveDay(today)}>Today</button>}
-                <button type="button" className="se-chip" aria-pressed={leavePending} onClick={() => setLeavePending(!leavePending)}>Not marked ({leaveRows.pending.length})</button>
+                {leaveDay !== today && <button type="button" className="se-chip" onClick={() => setLeaveDay('')}>Today</button>}
+                <button type="button" className="se-chip" aria-pressed={leaveFilter === 'pending'} onClick={() => setLeaveFilter(leaveFilter === 'pending' ? '' : 'pending')}>Not marked ({leaveRows.pending.length})</button>
               </div>
+              {dayTeachers.length > 0 && !choosingTeachers && (
+                <div className="nc-tools nc-teachers" role="group" aria-label="Notes missing of">
+                  {dayTeachers.map(code => (
+                    <button key={code} type="button" className="nc-teacher is-filter" aria-pressed={leaveFilter === code} aria-label={`${code}, ${leaveMissing(code).length} missing`} onClick={() => setLeaveFilter(leaveFilter === code ? '' : code)}>
+                      {code}{leaveMissing(code).length > 0 && <small>{leaveMissing(code).length}</small>}
+                    </button>
+                  ))}
+                  <button type="button" className="nc-teacher" aria-label="Choose teachers" title="Choose teachers" onClick={() => setChoosingTeachers(true)}><Settings size={15} /></button>
+                </div>
+              )}
+              {(dayTeachers.length === 0 || choosingTeachers) && !!teachersByDay[leaveDay] && teacherPickers(batchesOf(batch))}
               {leaveList.length === 0 && <p className="nc-empty">No students</p>}
               <ul className="se-list">
-                {leaveList.map(s => row(s, leaveDayMap[s.enrollNumber] && <span className="nc-when">{timeLabel(leaveDayMap[s.enrollNumber].at)}</span>))}
+                {leaveList.map(s => row(s, leaveDayMap[s.enrollNumber] && <span className="nc-when">{timeLabel(leaveDayMap[s.enrollNumber].at)}</span>, undefined, false,
+                  teachersOf(s.batch).length > 0 && <div className="nc-row-teachers"><TeacherTicks entry={leaveDayMap[s.enrollNumber]} teachers={teachersOf(s.batch)} onTap={code => tapTeacher(s, code)} /></div>))}
               </ul>
             </>
           ) : listView === 'partial' ? (
@@ -942,7 +1032,7 @@ export default function NoteChecking({ onBack }: NoteCheckingProps) {
 
         {toast && (
           <div className="se-toast" role="status">
-            <span>{toast.student.name}: {toast.on ? 'Leave' : 'Leave removed'}</span>
+            <span>{toast.student.name}: {toast.on ? 'Leave' : 'Leave removed'}{leaveDay !== today && ` (${shortDate(`${leaveDay}T00:00:00`)})`}</span>
             <button type="button" onClick={() => { setLeave(toast.student, !toast.on); setToast(null); }}>Undo</button>
           </div>
         )}
