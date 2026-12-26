@@ -105,6 +105,12 @@
 .se-list li + li { border-top: 1px solid var(--line); }
 .se-list button { width: 100%; min-height: 42px; padding: 5px 12px; display: flex; align-items: center; gap: 10px; text-align: left; }
 .se-list button:active { background: var(--paper); }
+.se-swipe { position: relative; overflow: hidden; touch-action: pan-y; }
+.se-swipe > div { position: relative; background: var(--card); }
+.se-swipe-label { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 14px; background: var(--line); font-weight: 800; }
+.se-swipe.is-left .se-swipe-label { justify-content: flex-end; }
+.se-swipe.is-armed .se-swipe-label { background: var(--green); color: #fff; }
+.se-preset { flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--line) !important; border-radius: 9px; white-space: nowrap; }
 .se-no { flex: none; width: 24px; color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
 .se-name { flex: 1; min-width: 0; font-weight: 700; }
 .se-score { font-weight: 800; color: var(--green); }

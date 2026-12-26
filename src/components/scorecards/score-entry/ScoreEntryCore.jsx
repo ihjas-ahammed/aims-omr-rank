@@ -23,7 +23,7 @@
 (function () {
     const { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } = React;
 
-    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue', runOn: 'aims_se_run_on', blind: 'aims_se_blind', showAbsent: 'aims_se_show_absent' };
+    const LS = { setup: 'aims_se_setup', mode: 'aims_se_search_mode', marks: 'aims_se_marks', queue: 'aims_se_queue', runOn: 'aims_se_run_on', blind: 'aims_se_blind', showAbsent: 'aims_se_show_absent', swipes: 'aims_se_swipes' };
     const readLs = (key, fallback) => {
         try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
     };
@@ -223,6 +223,48 @@
             const timer = setTimeout(() => { waiting.current = null; single(); }, 250);
             waiting.current = { key, single, timer };
         };
+    }
+
+    // ---------- swipe a student in the list ----------
+    const SWIPE = 70;       // how far before letting go counts
+    // labels: what each side does now, shown behind the row. Up and down stays scrolling (touch-action in the CSS).
+    function SwipeRow({ labels, onSwipe, children }) {
+        const [dx, setDx] = useState(0);
+        const drag = useRef(null);                  // { id, x, y, across }
+        const swiped = useRef(0);                   // when: the click that follows a swipe must not open the student
+        const down = (e) => { if (e.button === 0) drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, across: false }; };
+        const move = (e) => {
+            const d = drag.current;
+            if (!d || d.id !== e.pointerId) return;
+            const x = e.clientX - d.x;
+            const y = e.clientY - d.y;
+            if (!d.across) {
+                if (Math.abs(y) > 10 && Math.abs(y) >= Math.abs(x)) { drag.current = null; return; }
+                if (Math.abs(x) < 12 || Math.abs(x) < Math.abs(y) * 1.5) return;
+                d.across = true;
+                try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) { /* the finger is gone */ }
+            }
+            setDx(Math.max(-120, Math.min(120, x)));
+        };
+        const end = (e) => {
+            const d = drag.current;
+            drag.current = null;
+            setDx(0);
+            if (!d || !d.across) return;
+            swiped.current = e.timeStamp;
+            const x = e.clientX - d.x;
+            if (e.type === 'pointerup' && Math.abs(x) >= SWIPE) onSwipe(x < 0 ? 'left' : 'right');
+        };
+        return (
+            <li
+                className={`se-swipe${dx ? (dx < 0 ? ' is-left' : ' is-right') : ''}${Math.abs(dx) >= SWIPE ? ' is-armed' : ''}`}
+                onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
+                onClickCapture={(e) => { if (e.timeStamp - swiped.current < 400) e.stopPropagation(); }}
+            >
+                {dx !== 0 && <span className="se-swipe-label" aria-hidden="true">{labels[dx < 0 ? 'left' : 'right']}</span>}
+                <div style={dx ? { transform: `translateX(${dx}px)` } : undefined}>{children}</div>
+            </li>
+        );
     }
 
     // ---------- one question ----------
@@ -428,7 +470,7 @@
         );
     }
 
-    function StudentCard({ student, exam, sets, keyState, questionWise, record, defaultSet, onRecord, onSave, onFullMarks, onSkip, onClose, onTouch }) {
+    function StudentCard({ student, swipeSide, exam, sets, keyState, questionWise, record, defaultSet, onRecord, onSave, onFullMarks, onSkip, onClose, onTouch }) {
         // A stored breakdown is only trusted if it was never saved, or still matches the saved score.
         const usable = record && (record.saved === null || sameScore(record.saved, student.score));
         const [setIdx, setSetIdx] = useState(Math.min(usable ? record.set : defaultSet, Math.max(0, sets.length - 1)));
@@ -519,6 +561,7 @@
                             No. {student.no}
                             {student.group && <span className="se-group">{student.group}: {exam.subject}, out of {fmt(student.max)}</span>}
                             {questionWise && <span className="se-qwise">Question-wise</span>}
+                            {swipeSide && <span className="se-qwise">Sets swipe {swipeSide}</span>}
                             {student.score !== '' && <span className="se-saved">{student.score === 'A' ? 'Marked absent' : `Entered: ${student.score}`}</span>}
                             {exam.improvement && student.registered === false && <span className="se-warn">Not registered for this exam</span>}
                         </p>
@@ -895,6 +938,9 @@
         const onTap = useTaps();
         const doubledRef = useRef(0);                       // when: a third quick tap must not reach the student who moved up
         const [queue, setQueue] = useState([]);
+        // The scores that a swipe gives: 'batch|exam' -> { at, left, right }, each side { 'header|max': preset }. Kept on this device.
+        const [swipes, setSwipes] = useState(() => readLs(LS.swipes, {}));
+        const [arming, setArming] = useState(null);         // { id, side }: the score of this student becomes the preset
 
         const searchRef = useRef(null);
         const scrollRef = useRef(null);
@@ -1111,6 +1157,7 @@
 
         // --- actions ---
         const startSearch = (focus) => {
+            setArming(null);
             setSelected('');
             setQuery('');
             setPath([]);
@@ -1119,6 +1166,7 @@
             if (focus && !letters && searchRef.current) searchRef.current.focus();
         };
         const openStudent = (id) => {
+            setArming(null);
             setSelected(id);
             setQuery('');
             if (searchRef.current) searchRef.current.blur();
@@ -1150,17 +1198,47 @@
             return { set, marks: { [marksKey(sets, set)]: { ...saved.marks } }, manual: null, saved: s.score };
         };
         // quick: full marks by a double tap. Its card goes out also while auto send is off, and the message offers Undo.
-        const save = (student, value, rec, quick, stay) => {
+        const swipeExam = `${batch}|${exam ? exam.header : ''}`;
+        const swipeSig = (s) => `${s.paper.header}|${fmt(s.max)}`;           // papers with another maximum have their own preset
+        const presetOf = (s, side) => (((swipes[swipeExam] || {})[side]) || {})[swipeSig(s)];
+        const swipeText = (side) => [...new Set(Object.values((swipes[swipeExam] || {})[side] || {}).map((p) => p.value))].join(' · ');
+        const storeSwipes = (side, presets) => {
+            const all = { ...swipes, [swipeExam]: { ...swipes[swipeExam], at: Date.now(), [side]: presets } };
+            const recent = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 20));
+            setSwipes(recent);
+            writeLs(LS.swipes, recent);
+        };
+        // A swipe never replaces a mark. The first one on a side opens the student, and the score saved there becomes the preset.
+        const swipeStudent = (s, side) => {
+            const { state, sets } = keyFor(s);
+            doubledRef.current = performance.now();
+            const preset = presetOf(s, side);
+            if (!preset) { openStudent(s.id); setArming({ id: s.id, side }); return; }
+            if (s.score !== '' || s.registered === false || state === 'loading' || (s.max > 0 && Number(preset.value) > s.max)) { openStudent(s.id); return; }
+            const set = preset.marks ? sets.findIndex((x) => x.key === preset.set && x.questions.length === preset.marks.length) : -1;
+            const rec = set >= 0 ? { set, marks: { [marksKey(sets, set)]: { ...preset.marks } }, manual: null }
+                : { set: Math.min(lastSet, Math.max(0, sets.length - 1)), marks: {}, manual: preset.value };     // the key has changed: the total only
+            save(s, preset.value, rec, false, !query.trim() && !path.length, true);
+        };
+        // quick: its card goes out also while auto send is off. undoable: the message offers Undo.
+        const save = (student, value, rec, quick, stay, undoable) => {
             const { file, header } = student.paper;
             const { sets, questionWise } = keyFor(student);
             const before = recordOf(student);
             keepRecord(student, { ...rec, saved: value });
             setLastSet(rec.set);
+            const side = arming && arming.id === student.id && value !== 'A' ? arming.side : '';
+            if (side) {
+                const marks = rec.manual === null && sets.length
+                    ? sets[rec.set].questions.map((_, i) => (rec.marks[marksKey(sets, rec.set)] || {})[i] || 0) : null;
+                storeSwipes(side, { ...(swipes[swipeExam] || {})[side], [swipeSig(student)]: { value, marks, set: marks ? sets[rec.set].key : '' } });
+                setArming(null);
+            }
             // A question without a tick counts 0, as in the total.
             const questions = questionWise && rec.manual === null && value !== 'A'
                 ? { set: sets[rec.set].key, marks: sets[rec.set].questions.map((_, i) => (rec.marks[marksKey(sets, rec.set)] || {})[i] || 0) } : undefined;
             enqueue({ questions, send: quick, id: student.id, file, header, name: student.name, phone: student.phone, value, expected: [student.score], status: 'saving', error: '' });
-            setToast({ id: student.id, text: `${student.name}: ${value === 'A' ? 'Absent' : student.paper.max > 0 ? `${value} / ${fmt(quick ? student.max : student.paper.max)}` : value}`, undo: quick && { student, value, before } });
+            setToast({ id: student.id, text: `${student.name}: ${value === 'A' ? 'Absent' : student.paper.max > 0 ? `${value} / ${fmt(quick || undoable ? student.max : student.paper.max)}` : value}${side ? ` · swipe ${side} set` : ''}`, undo: (quick || undoable) && { student, value, before } });
             if (!stay) startSearch(true);
             if (Number(value) > 0 && student.phone.replace(/\D/g, '').length < 10 && !skippedRef.current.has(`${file}|${student.name}`)) {
                 Promise.resolve(api.sendsCards && !(quick && api.sending) ? api.sendsCards() : true).then((sends) => { if (sends) setAsking({ file, name: student.name }); }).catch(() => {});
@@ -1302,6 +1380,12 @@
                                 {query && <button type="button" onClick={() => startSearch(true)} aria-label="Clear search"><Icon d={CLOSE} size={18} /></button>}
                             </label>
                         )}
+                        {['left', 'right'].map((side) => swipeText(side) && (
+                            <button key={side} type="button" className="se-preset" title={`Reset swipe ${side}`} aria-label={`Reset swipe ${side}, ${swipeText(side)}`} onClick={() => storeSwipes(side, {})}>
+                                {side === 'left' ? '←' : '→'} <b>{swipeText(side)}</b>
+                                <Icon d={CLOSE} size={12} />
+                            </button>
+                        ))}
                         <button type="button" className="se-mode" aria-pressed={letters} onClick={switchMode} aria-label="Pick names letter by letter">ABC</button>
                     </div>
                 </header>
@@ -1329,7 +1413,7 @@
                     {!ready ? <p className="se-note">Loading students…</p> : active ? (
                         <StudentCard
                             key={`${active.id}|${keyFor(active).state}|${Boolean(questionMarks[active.paper.key])}`}
-                            student={active} exam={active.paper} sets={keyFor(active).sets} keyState={keyFor(active).state} questionWise={keyFor(active).questionWise}
+                            student={active} swipeSide={arming && arming.id === active.id ? arming.side : ''} exam={active.paper} sets={keyFor(active).sets} keyState={keyFor(active).state} questionWise={keyFor(active).questionWise}
                             record={recordFor(active)} defaultSet={lastSet}
                             onRecord={(rec) => keepRecord(active, rec)}
                             onTouch={() => { if (selected !== active.id) setSelected(active.id); }}
@@ -1360,7 +1444,10 @@
                                     const rec = recordOf(s);
                                     const draft = rec && rec.saved === null;
                                     return (
-                                        <li key={s.id}>
+                                        <SwipeRow
+                                            key={s.id} onSwipe={(side) => swipeStudent(s, side)}
+                                            labels={Object.fromEntries(['left', 'right'].map((side) => [side, !presetOf(s, side) ? 'Set score' : s.score !== '' ? 'Open' : `Give ${presetOf(s, side).value}`]))}
+                                        >
                                             <button type="button" onClick={(e) => tapStudent(e, s)}>
                                                 <span className="se-no">{s.no}</span>
                                                 <span className="se-name">{s.name}</span>
@@ -1369,7 +1456,7 @@
                                                 {s.away && <span className="se-away">No punch that day</span>}
                                                 {s.score !== '' && <span className="se-score">{s.score === 'A' ? 'Absent' : s.score}</span>}
                                             </button>
-                                        </li>
+                                        </SwipeRow>
                                     );
                                 })}
                             </ul>
