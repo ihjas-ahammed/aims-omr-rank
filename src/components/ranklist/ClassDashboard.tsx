@@ -1,10 +1,10 @@
 import React, { useMemo, useState } from 'react';
-import { OMRResult } from '../../services/geminiService';
+import { StudentResult } from '../../utils/studentResult';
 import { Chapter } from '../../utils/topicParser';
 import { AlertTriangle, TrendingUp, Users, Target, ChevronDown, ChevronUp, BarChart3 } from 'lucide-react';
 
 interface Props {
-  results: OMRResult[];
+  results: StudentResult[];
   chapters: Chapter[];
   numQuestions: number;
 }

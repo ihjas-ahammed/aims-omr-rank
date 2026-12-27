@@ -1,18 +1,15 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { 
-  CalendarDays, Plus, Search, Sliders, ScanLine, Download, Trash2, 
+  CalendarDays, Plus, Search, Sliders, Download, Trash2, 
   Copy, Edit2, Calendar, Clock, BookOpen, AlertTriangle, ArrowRight, X, Check,
   Archive, Loader2, FileDown, Sparkles, ClipboardPaste, Link2, Share2, Zap
 } from 'lucide-react';
 
 import { TeacherMappingsModal } from './TeacherMappingsModal';
-import { ScanTimetableModal } from './ScanTimetableModal';
-import { TimetableAiSettingsModal } from './TimetableAiSettingsModal';
 import { PasteTimetableModal } from './PasteTimetableModal';
 import { DuplicateClassModal } from './DuplicateClassModal';
 import { PosterCardPreview } from './PosterCardPreview';
 import { downloadTimetableCardImage, captureTimetableCardBlob, createTimetableZipArchive, shareTimetableCardImage } from '../../../utils/timetableCardExport';
-import { getTimetableAiConfig, TimetableAiConfig } from '../../../services/timetableAiService';
 import { saveAs } from 'file-saver';
 
 interface DaySchedule {
@@ -60,11 +57,8 @@ export const TimetableManager: React.FC<Props> = ({
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showMappingsModal, setShowMappingsModal] = useState(false);
-  const [showScanModal, setShowScanModal] = useState(false);
-  const [showAiSettingsModal, setShowAiSettingsModal] = useState(false);
   const [showPasteModal, setShowPasteModal] = useState(false);
   const [duplicateTarget, setDuplicateTarget] = useState<{ dayDate: string; classData: any } | null>(null);
-  const [aiConfig, setAiConfig] = useState<TimetableAiConfig>(() => getTimetableAiConfig());
   const [copiedLink, setCopiedLink] = useState(false);
 
   const handleCopyLink = () => {
@@ -254,7 +248,7 @@ export const TimetableManager: React.FC<Props> = ({
             AIMS TIMETABLE
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Day-wise schedule dashboard, Quick Local OCR / AI scanner, and high-resolution poster card generator.
+            Day-wise schedule dashboard and high-resolution poster card generator.
           </p>
         </div>
 
@@ -300,33 +294,14 @@ export const TimetableManager: React.FC<Props> = ({
           </button>
 
           <button
-            onClick={() => setShowAiSettingsModal(true)}
-            className="px-3 py-1.5 text-xs font-bold border border-slate-300 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 transition-colors relative"
-            title="Configure Timetable AI API Key, Gemini Model & Primary Priority"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-            AI Settings
-            {aiConfig.customApiKey && (
-              <span className="w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white" title="Custom AI Key Active" />
-            )}
-          </button>
-
-          <button
             onClick={() => setShowPasteModal(true)}
             className="px-3 py-1.5 text-xs font-bold border border-emerald-600 text-emerald-700 bg-emerald-50/50 hover:bg-emerald-100/60 flex items-center gap-1.5 transition-colors"
-            title="Paste timetable table directly from Excel, Sheets, or text without AI"
+            title="Paste timetable table directly from Excel, Sheets, or text"
           >
             <ClipboardPaste className="w-3.5 h-3.5 text-emerald-600" />
             Paste from Clipboard
           </button>
 
-          <button
-            onClick={() => setShowScanModal(true)}
-            className="px-3 py-1.5 text-xs font-bold border border-[#78b82a] text-[#5c921c] hover:bg-[#78b82a]/10 flex items-center gap-1.5 transition-colors"
-          >
-            <ScanLine className="w-3.5 h-3.5" />
-            Scan Image
-          </button>
 
 
           {onOpenQuickMode && (
@@ -367,7 +342,7 @@ export const TimetableManager: React.FC<Props> = ({
               No timetable schedules configured
             </h3>
             <p className="text-xs text-slate-500">
-              Scan a timetable image or add a new schedule day to get started.
+              Paste a timetable or add a new schedule day to get started.
             </p>
           </div>
           <div className="flex justify-center flex-wrap gap-3">
@@ -376,12 +351,6 @@ export const TimetableManager: React.FC<Props> = ({
               className="px-4 py-2 text-xs font-bold border border-emerald-600 text-emerald-700 hover:bg-emerald-50 flex items-center gap-1.5"
             >
               <ClipboardPaste className="w-4 h-4" /> Paste Excel / Text
-            </button>
-            <button
-              onClick={() => setShowScanModal(true)}
-              className="px-4 py-2 text-xs font-bold border border-[#78b82a] text-[#5c921c] hover:bg-[#78b82a]/10 flex items-center gap-1.5"
-            >
-              <ScanLine className="w-4 h-4" /> Scan Timetable Image
             </button>
             <button
               onClick={() => setShowAddDayModal(true)}
@@ -622,32 +591,7 @@ export const TimetableManager: React.FC<Props> = ({
         }}
       />
 
-      {/* Scan Image Modal */}
-      <ScanTimetableModal
-        isOpen={showScanModal}
-        onClose={() => setShowScanModal(false)}
-        teacherMappings={teacherMappings}
-        onUpdateMappings={onUpdateTeacherMappings}
-        onImport={(scannedData) => {
-          onAddNewDay({
-            date: scannedData.date,
-            isoDate: scannedData.isoDate,
-            dayName: scannedData.dayName,
-            classes: scannedData.classes
-          });
-        }}
-      />
-
-      {/* AI Settings Modal */}
-      <TimetableAiSettingsModal
-        isOpen={showAiSettingsModal}
-        onClose={() => setShowAiSettingsModal(false)}
-        onSaved={(newCfg) => {
-          setAiConfig(newCfg);
-        }}
-      />
-
-      {/* Paste Timetable Modal (Direct Excel / Text Paste without AI) */}
+      {/* Paste Timetable Modal */}
       <PasteTimetableModal
         isOpen={showPasteModal}
         onClose={() => setShowPasteModal(false)}

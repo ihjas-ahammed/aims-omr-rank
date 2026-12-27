@@ -198,7 +198,7 @@ export default function FeeDashboard({ logs, loading }: FeeDashboardProps) {
       <div className="bg-white p-8 rounded-xl shadow-sm border border-gray-100 text-center">
         <Calendar className="mx-auto h-12 w-12 text-gray-300 mb-4" />
         <h3 className="text-lg font-bold text-gray-900 mb-1">No data available</h3>
-        <p className="text-gray-500 text-sm">Add or scan fee logs to see the dashboard.</p>
+        <p className="text-gray-500 text-sm">Add fee logs to see the dashboard.</p>
       </div>
     );
   }

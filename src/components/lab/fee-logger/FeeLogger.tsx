@@ -1,19 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Plus, ImageIcon, List, AlertTriangle, LayoutDashboard } from 'lucide-react';
-import { FeeLogForm, FeeLogList, ImageScanner, FeeDashboard } from './index';
+import { ArrowLeft, Plus, List, AlertTriangle, LayoutDashboard } from 'lucide-react';
+import { FeeLogForm, FeeLogList, FeeDashboard } from './index';
 import { getFeeLogs, saveFeeLogs, isFirebaseConfigured, FeeLogData } from '../../../services/firebaseService';
 
 interface FeeLoggerProps {
   onBack: () => void;
-  apiKeys: string[];
-  model: string;
-  concurrency: number;
-  requestsPerKey: number;
 }
 
-type FeeLoggerTab = 'dashboard' | 'form' | 'scanner' | 'list';
+type FeeLoggerTab = 'dashboard' | 'form' | 'list';
 
-export default function FeeLogger({ onBack, apiKeys, model, concurrency, requestsPerKey }: FeeLoggerProps) {
+export default function FeeLogger({ onBack }: FeeLoggerProps) {
   const [activeTab, setActiveTab] = useState<FeeLoggerTab>('dashboard');
   const [logs, setLogs] = useState<FeeLogData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -82,10 +78,6 @@ export default function FeeLogger({ onBack, apiKeys, model, concurrency, request
         </div>
       </div>
 
-      <p className="text-gray-600">
-        Log and track student fee payments. View 12-month progress, add entries manually, or scan from handwritten ledgers using AI.
-      </p>
-
       {!isFirebaseConfigured && (
         <div className="bg-orange-50 border border-orange-200 text-orange-800 p-4 rounded-xl flex items-center gap-3">
           <AlertTriangle className="w-5 h-5 shrink-0" />
@@ -122,19 +114,6 @@ export default function FeeLogger({ onBack, apiKeys, model, concurrency, request
           </span>
         </button>
         <button
-          onClick={() => setActiveTab('scanner')}
-          className={`px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap ${
-            activeTab === 'scanner'
-              ? 'text-blue-600 border-b-2 border-blue-600'
-              : 'text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <ImageIcon className="w-4 h-4" />
-            Scan Images
-          </span>
-        </button>
-        <button
           onClick={() => setActiveTab('list')}
           className={`px-4 py-3 text-sm font-medium transition-colors whitespace-nowrap ${
             activeTab === 'list'
@@ -157,17 +136,6 @@ export default function FeeLogger({ onBack, apiKeys, model, concurrency, request
 
         {activeTab === 'form' && (
           <FeeLogForm onAddLogs={handleAddLogs} />
-        )}
-
-        {activeTab === 'scanner' && (
-          <ImageScanner
-            onAddLogs={handleAddLogs}
-            existingLogs={logs}
-            apiKeys={apiKeys}
-            model={model}
-            concurrency={concurrency}
-            requestsPerKey={requestsPerKey}
-          />
         )}
 
         {activeTab === 'list' && (

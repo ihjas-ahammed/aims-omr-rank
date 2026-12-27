@@ -1,5 +1,5 @@
 import React from 'react';
-import { getAutoIconForSubject } from '../../../services/timetableAiService';
+import { getAutoIconForSubject } from '../../../utils/timetableClipboardParser';
 
 export interface PosterSubject {
   id?: number | string;

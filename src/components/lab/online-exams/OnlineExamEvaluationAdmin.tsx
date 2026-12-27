@@ -21,7 +21,6 @@ import {
   ZoomOut, 
   ChevronLeft, 
   Save, 
-  Sparkles,
   MessageCircle,
   HelpCircle,
   FileText
@@ -35,7 +34,6 @@ import {
   exportExamResultsToExcel 
 } from '../../../services/onlineExamService';
 import { downloadExamImagesAsZip, StudentImageEntry } from '../../../services/b2StorageService';
-import { evaluateSubmissionWithAI } from '../../../services/gemini/aiExamEvaluationService';
 
 interface OnlineExamEvaluationAdminProps {
   examId: string;
@@ -55,11 +53,6 @@ export default function OnlineExamEvaluationAdmin({ examId, onBack }: OnlineExam
   const [currentGradeMap, setCurrentGradeMap] = useState<Record<number, { marks: number; feedback: string }>>({});
   const [overallFeedback, setOverallFeedback] = useState('');
   const [isSavingGrade, setIsSavingGrade] = useState(false);
-
-  // AI Evaluation states
-  const [evaluatingStudentId, setEvaluatingStudentId] = useState<string | null>(null);
-  const [isBatchAiEvaluating, setIsBatchAiEvaluating] = useState(false);
-  const [batchProgress, setBatchProgress] = useState<{ current: number; total: number; currentStudent: string } | null>(null);
 
   // High-Res Image Lightbox Modal
   const [lightboxImage, setLightboxImage] = useState<{ url: string; title: string; rotation: number } | null>(null);
@@ -126,67 +119,6 @@ export default function OnlineExamEvaluationAdmin({ examId, onBack }: OnlineExam
     }
   };
 
-
-  // -------------------------------------------------------------
-  // AI Evaluation Handlers
-  // -------------------------------------------------------------
-  const handleAiEvaluateSingle = async (sub: OnlineExamSubmission) => {
-    if (!exam) return;
-    setEvaluatingStudentId(sub.id);
-    try {
-      const res = await evaluateSubmissionWithAI(exam, sub);
-      if (selectedStudentId === sub.id) {
-        setCurrentGradeMap(res.grades);
-        setOverallFeedback(res.overallFeedback);
-      }
-    } catch (err: any) {
-      alert(`AI Evaluation error for ${sub.studentName}: ${err.message}`);
-    } finally {
-      setEvaluatingStudentId(null);
-    }
-  };
-
-  const handleAiEvaluateAllSubmissions = async () => {
-    if (!exam || submissions.length === 0) return;
-    const descQuestions = exam.questions.filter(q => q.type === 'descriptive');
-    if (descQuestions.length === 0) {
-      alert('This exam does not have descriptive questions to grade.');
-      return;
-    }
-
-    const toGrade = submissions.filter(s => !s.isFullyGraded || Object.keys(s.descriptiveAnswers || {}).length > 0);
-    if (toGrade.length === 0) {
-      alert('All submissions are already evaluated.');
-      return;
-    }
-
-    if (!window.confirm(`Start AI evaluation for ${toGrade.length} student submission(s)? This will read their handwritten photos and typed answers using Gemini.`)) {
-      return;
-    }
-
-    setIsBatchAiEvaluating(true);
-    let successCount = 0;
-
-    for (let i = 0; i < toGrade.length; i++) {
-      const sub = toGrade[i];
-      setBatchProgress({
-        current: i + 1,
-        total: toGrade.length,
-        currentStudent: sub.studentName
-      });
-
-      try {
-        await evaluateSubmissionWithAI(exam, sub);
-        successCount++;
-      } catch (err: any) {
-        console.error(`AI evaluation failed for ${sub.studentName}:`, err);
-      }
-    }
-
-    setIsBatchAiEvaluating(false);
-    setBatchProgress(null);
-    alert(`AI Evaluation complete! Successfully graded ${successCount} of ${toGrade.length} submissions.`);
-  };
 
   const handleDownloadExcel = () => {
     if (!exam) return;
@@ -335,18 +267,6 @@ export default function OnlineExamEvaluationAdmin({ examId, onBack }: OnlineExam
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* AI Evaluate All Button */}
-          {hasDescriptive && (
-            <button
-              onClick={handleAiEvaluateAllSubmissions}
-              disabled={isBatchAiEvaluating || submissions.length === 0}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white rounded-xl text-xs font-black shadow-lg shadow-purple-600/30 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>{isBatchAiEvaluating ? `AI Grading (${batchProgress?.current}/${batchProgress?.total})...` : '✨ AI Evaluate All'}</span>
-            </button>
-          )}
-
           <button
             onClick={handleCopyLink}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-md ${
@@ -387,32 +307,6 @@ export default function OnlineExamEvaluationAdmin({ examId, onBack }: OnlineExam
           </button>
         </div>
       </div>
-
-      {/* Batch AI Progress Banner */}
-      {isBatchAiEvaluating && batchProgress && (
-        <div className="p-4 bg-purple-950/60 border border-purple-500/40 rounded-2xl flex items-center justify-between gap-4 shadow-lg shadow-purple-900/20 animate-pulse">
-          <div className="flex items-center gap-3">
-            <div className="w-5 h-5 border-2 border-purple-400 border-t-transparent rounded-full animate-spin shrink-0" />
-            <div>
-              <div className="text-sm font-extrabold text-purple-200 flex items-center gap-2">
-                <span>Evaluating with Gemini Multimodal AI...</span>
-                <span className="font-mono text-xs text-purple-300">
-                  ({batchProgress.current} / {batchProgress.total})
-                </span>
-              </div>
-              <p className="text-xs text-purple-300/80">
-                Currently grading: <strong className="text-white">{batchProgress.currentStudent}</strong>
-              </p>
-            </div>
-          </div>
-          <div className="w-32 bg-slate-900 h-2 rounded-full overflow-hidden border border-slate-700">
-            <div 
-              className="bg-gradient-to-r from-purple-500 to-pink-500 h-full transition-all duration-300"
-              style={{ width: `${Math.round((batchProgress.current / batchProgress.total) * 100)}%` }}
-            />
-          </div>
-        </div>
-      )}
 
       {/* Key Metric Stats Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
@@ -518,7 +412,6 @@ export default function OnlineExamEvaluationAdmin({ examId, onBack }: OnlineExam
                   const descUploadedCount = Object.values(sub.descriptiveAnswers || {}).reduce(
                     (acc, a) => acc + (a.images?.length || 0), 0
                   );
-                  const isEvaluatingThis = evaluatingStudentId === sub.id;
 
                   return (
                     <tr key={sub.id} className="hover:bg-slate-800/50 transition-colors">
@@ -581,31 +474,6 @@ export default function OnlineExamEvaluationAdmin({ examId, onBack }: OnlineExam
 
                       <td className="py-3.5 px-3 sm:px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* AI Grade Button */}
-                          {hasDescriptive && (
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleAiEvaluateSingle(sub);
-                              }}
-                              disabled={isEvaluatingThis || isBatchAiEvaluating}
-                              className="px-2.5 py-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 rounded-xl font-bold text-xs shadow cursor-pointer transition-colors flex items-center gap-1 disabled:opacity-50"
-                              title="Evaluate handwritten & typed answers with Gemini AI"
-                            >
-                              {isEvaluatingThis ? (
-                                <>
-                                  <div className="w-3 h-3 border-2 border-purple-400 border-t-transparent rounded-full animate-spin" />
-                                  <span className="hidden sm:inline">Grading...</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                                  <span className="hidden sm:inline">AI Grade</span>
-                                </>
-                              )}
-                            </button>
-                          )}
-
                           <button
                             onClick={() => setSelectedStudentId(sub.id)}
                             className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-xs shadow cursor-pointer transition-colors"
@@ -650,27 +518,6 @@ export default function OnlineExamEvaluationAdmin({ examId, onBack }: OnlineExam
               </div>
 
               <div className="flex items-center gap-2">
-                {/* AI Evaluate In Modal */}
-                {hasDescriptive && (
-                  <button
-                    onClick={() => handleAiEvaluateSingle(selectedStudent)}
-                    disabled={evaluatingStudentId === selectedStudent.id}
-                    className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white rounded-xl text-xs font-black shadow transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    {evaluatingStudentId === selectedStudent.id ? (
-                      <>
-                        <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        <span>AI Grading...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Auto-Grade with AI</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
                 <button
                   onClick={() => setSelectedStudentId(null)}
                   className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer"

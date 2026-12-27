@@ -9,42 +9,15 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
     value = '',
     onChange,
     required = true,
-    existingPdfRelPath = '',
-    existingPdfRelPaths = [],
     loadingExisting = false
 }) {
-    const { useState, useEffect, useMemo, useRef } = React;
+    const { useState, useMemo } = React;
     const {
-        Box, Typography, Button, Chip, TextField, Alert, CircularProgress, Select, MenuItem, Switch, FormControlLabel
+        Box, Typography, Button, Chip, TextField, Alert, Switch, FormControlLabel
     } = MaterialUI;
 
     const [promptCopied, setPromptCopied] = useState(false);
     const [showPromptPreview, setShowPromptPreview] = useState(false);
-    const [generatingAi, setGeneratingAi] = useState(false);
-    const [generatingCount, setGeneratingCount] = useState(0);
-    const [aiError, setAiError] = useState('');
-    const [models, setModels] = useState([]);
-    const [selectedModel, setSelectedModel] = useState('');
-    const fileInputRef = useRef(null);
-
-    const attachedRelPaths = useMemo(() => {
-        const list = Array.isArray(existingPdfRelPaths) ? existingPdfRelPaths.filter(Boolean) : [];
-        if (existingPdfRelPath && !list.includes(existingPdfRelPath)) list.unshift(existingPdfRelPath);
-        return list;
-    }, [existingPdfRelPath, existingPdfRelPaths]);
-
-    useEffect(() => {
-        let mounted = true;
-        if (window.api?.getModels) {
-            window.api.getModels().then(res => {
-                if (!mounted) return;
-                if (res?.models?.length) setModels(res.models);
-                if (res?.saved) setSelectedModel(res.saved);
-            }).catch(() => {});
-        }
-        return () => { mounted = false; };
-    }, []);
-
     const parseResult = useMemo(() => {
         return window.parseAnswerKeyJsonInput
             ? window.parseAnswerKeyJsonInput(value)
@@ -93,37 +66,6 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
         } catch (err) {
             // Browser denied clipboard read; user can paste directly
         }
-    };
-
-    const runGenAi = async ({ files = null, pdfRelPaths = [] }) => {
-        const cnt = (files && files.length) || (pdfRelPaths && pdfRelPaths.length) || 1;
-        setGeneratingCount(cnt);
-        setGeneratingAi(true);
-        setAiError('');
-        try {
-            const res = await window.api.generateAnswerKeyJson({
-                files,
-                pdfRelPaths,
-                modelName: selectedModel
-            });
-            if (res.success && res.answer_key) {
-                emitChange(JSON.stringify(res.answer_key, null, 2));
-            } else {
-                setAiError(res.error || 'Failed to generate Answer Key JSON with Gemini AI.');
-            }
-        } catch (err) {
-            setAiError(err.message || 'Error calling Gemini AI.');
-        } finally {
-            setGeneratingAi(false);
-            setGeneratingCount(0);
-        }
-    };
-
-    const handlePdfPicked = (e) => {
-        const picked = e.target.files ? Array.from(e.target.files) : [];
-        e.target.value = '';
-        if (picked.length === 0) return;
-        runGenAi({ files: picked });
     };
 
     return (
@@ -175,73 +117,6 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
                 />
             </Box>
 
-            {/* Built-in Gemini AI Generator Bar */}
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', p: 1, bgcolor: 'rgba(255,255,255,0.85)', borderRadius: '8px', border: '1px solid rgba(124,58,237,0.15)' }}>
-                <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    multiple
-                    style={{ display: 'none' }}
-                    onChange={handlePdfPicked}
-                />
-                <Button
-                    size="small"
-                    variant="contained"
-                    disabled={generatingAi}
-                    onClick={() => fileInputRef.current && fileInputRef.current.click()}
-                    startIcon={generatingAi ? <CircularProgress size={13} color="inherit" /> : null}
-                    sx={{
-                        textTransform: 'none',
-                        fontSize: 11.5,
-                        fontWeight: 700,
-                        bgcolor: '#7c3aed',
-                        '&:hover': { bgcolor: '#6d28d9' },
-                        borderRadius: '6px',
-                        boxShadow: 'none'
-                    }}
-                >
-                    {generatingAi ? `Generating (${generatingCount} PDF${generatingCount > 1 ? 's' : ''})...` : '✨ Upload PDF(s) & Generate with AI'}
-                </Button>
-
-                {attachedRelPaths.length > 0 && (
-                    <Button
-                        size="small"
-                        variant="outlined"
-                        disabled={generatingAi}
-                        onClick={() => runGenAi({ pdfRelPaths: attachedRelPaths })}
-                        sx={{
-                            textTransform: 'none',
-                            fontSize: 11.5,
-                            fontWeight: 700,
-                            borderColor: 'rgba(16,172,132,0.45)',
-                            color: '#0d9470',
-                            borderRadius: '6px'
-                        }}
-                    >
-                        {`✨ Generate from Attached PDF${attachedRelPaths.length > 1 ? `s (${attachedRelPaths.length} Sets)` : ''}`}
-                    </Button>
-                )}
-
-                {models.length > 0 && (
-                    <Select
-                        size="small"
-                        value={selectedModel}
-                        onChange={e => setSelectedModel(e.target.value)}
-                        disabled={generatingAi}
-                        sx={{ ml: 'auto', height: 28, fontSize: 11, minWidth: 150, bgcolor: '#fff' }}
-                    >
-                        {models.map(m => (
-                            <MenuItem key={m} value={m} sx={{ fontSize: 11.5 }}>{m}</MenuItem>
-                        ))}
-                    </Select>
-                )}
-            </Box>
-
-            {aiError && (
-                <Alert severity="error" sx={{ py: 0.25, fontSize: 11.5 }}>{aiError}</Alert>
-            )}
-
             {showPromptPreview && (
                 <Box sx={{ p: 1.25, bgcolor: '#1e1e2e', color: '#e2e8f0', borderRadius: '8px', fontSize: 11, fontFamily: 'monospace', whiteSpace: 'pre-wrap', maxHeight: 150, overflowY: 'auto' }}>
                     {window.AIMS_VALUATION_PROMPT}
@@ -266,7 +141,7 @@ window.AnswerKeyJsonSection = function AnswerKeyJsonSection({
                 minRows={4}
                 maxRows={8}
                 fullWidth
-                disabled={loadingExisting || generatingAi}
+                disabled={loadingExisting}
                 placeholder='{"exam_type": "DAILY EXAMS", "subjects": "PHY", "max_score": 15, "questions": [...]}'
                 value={value}
                 onChange={e => emitChange(e.target.value)}

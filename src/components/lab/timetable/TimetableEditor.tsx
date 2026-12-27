@@ -7,7 +7,7 @@ import {
 import { PosterCardPreview, PosterSubject } from './PosterCardPreview';
 import { AutoFitPosterPreview } from './AutoFitPosterPreview';
 import { downloadTimetableCardImage, copyTimetableCardToClipboard, shareTimetableCardImage } from '../../../utils/timetableCardExport';
-import { getAutoIconForSubject } from '../../../services/timetableAiService';
+import { getAutoIconForSubject } from '../../../utils/timetableClipboardParser';
 import { parseClipboardTimetable } from '../../../utils/timetableClipboardParser';
 
 interface Props {

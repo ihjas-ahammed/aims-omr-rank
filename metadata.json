@@ -1,5 +1,5 @@
 {
-  "name": "OMR Checker Pro",
-  "description": "Evaluate OMR sheets using Gemini AI with support for bulk uploads, custom rules, and CSV export.",
+  "name": "AIMS Plus Lab",
+  "description": "Marks, attendance, timetables, exams and posters of AIMS Plus.",
   "requestFramePermissions": ["camera"]
 }

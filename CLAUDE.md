@@ -4,7 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-AIMS Plus Lab is a React application for evaluating OMR (Optical Mark Recognition) sheets using Google's Gemini AI. It processes exam answer sheets, extracts student names and answers, calculates scores, and generates ranklists with topic-wise analysis.
+AIMS Plus Lab is a React application for AIMS Plus: marks and scorecards, attendance, rank lists, online exams, study progress, timetables, fees and posters.
+
+## No GenAI and no OMR valuation (user's rule, 27 December 2026)
+
+The app does not use generative AI (Gemini or any other), and it does not value OMR sheets. Both were removed on 27 December 2026 and must not come back: no AI library, no call to a model, no AI key in the code, in the build or in the browser. Removed pages: OMR grading, Auto crop, Descriptive evaluation, Question paper maker. The other pages lost only their AI parts; the timetable image scan went too, because without AI it could not read a table (paste the cells instead). The repo is public: never commit a secret key (the Firebase web `apiKey` in `firebaseService.ts` is public by design).
 
 ## Git
 
@@ -20,46 +24,32 @@ npm run preview    # Preview production build
 npm run lint       # TypeScript type checking
 ```
 
-**Environment:** Requires `GEMINI_API_KEY` in `.env.local` for AI features.
+Install the versions of `package-lock.json` (`npx npm@11 ci`; npm 10 refuses this lock file).
 
 ## Architecture
 
 ### State Management
-App.tsx is the central state hub. All application state lives here and is passed down to child components. Settings are persisted to localStorage.
+`App.tsx` holds the current view and the routes. Each page keeps its own state; settings are persisted to localStorage.
 
 ### View Routing
-The app uses a `ViewState` type to manage navigation between different views (home, lab, ranklist, detail, lab-course-progress, lab-timetable, lab-atr-list, lab-qp-maker, exam-*, study-progress-*, improvement-*, aims-present-*, etc.). URL paths are synced via `window.history.pushState`.
+The app uses a `ViewState` type to manage navigation between different views (lab, ranklist, lab-course-progress, lab-timetable, lab-atr-list, exam-*, study-progress-*, improvement-*, aims-present-*, etc.). URL paths are synced via `window.history.pushState`.
 
 Each view is loaded with `lazy()` in `App.tsx` so the home page stays small. Add every new page to `GROUPS` in `src/components/Lab.tsx`, or nobody can find it from the home page.
 
 ### Services Layer
-- `src/services/geminiService.ts` - All Gemini API interactions: OMR evaluation (`evaluateOMR`/`evaluateOMRBatch`), name correction (`correctNamesBatch`), text extraction, auto-crop
-- `src/services/db.ts` - IndexedDB wrapper for image persistence across two stores: `images` (OMR sheets) and `student-images`
+- `src/services/db.ts` - IndexedDB wrapper for the student photos of the rank list (`student-images`; the store `images` holds old OMR sheets)
 - `src/services/firebaseService.ts` - Firebase integration for exams, study progress, and cloud sessions
 - `src/services/studyProgressService.ts` - Service managing study progress tracking, box checkpoints, and statistics calculation
 
 ### Utils
 - `src/utils/topicParser.ts` - Parses markdown-formatted topic mapping into `Chapter[]`/`Topic[]` structures
 - `src/utils/imageProcessing.ts` - Image manipulation: base64 encoding, cropping, rotation
-- `src/utils/fileUtils.ts` - File ↔ dataURL conversions
-- `src/utils/cropUtils.ts` - Crop coordinate utilities
 
 ### Components
-Key components include `Lab`, `RankList`, `StudentDetail`, `ReviewModal`, and feature-specific components under `src/components/lab/` (course-progress, timetable, atr-list, qp-maker, online-exams, study-progress, fee-logger, cloud-sessions, descriptive, aims-present, score-analysis, improvement).
+Key components include `Lab`, `RankListPage`, and feature-specific components under `src/components/lab/` (course-progress, timetable, atr-list, online-exams, study-progress, fee-logger, cloud-sessions, aims-present, score-analysis, improvement).
 
-### OMR Processing Flow
-1. Images uploaded and stored in IndexedDB
-2. Optional auto-crop via Gemini lite model
-3. Batch evaluation via Gemini with configurable sampling (multiple attempts for consensus)
-4. Names corrected against attendance sheet
-5. Results exported as CSV or reviewed in modal
-
-### Multi-Key Concurrency
-The app supports multiple API keys with rotation (`getNextKey`). Concurrency is configurable: `baseConcurrency × requestsPerKey × numKeys` total parallel requests. Sampling runs verification passes beyond the initial attempts.
-
-### Key Types
-- `OMRResult` - Evaluation output: `{ name, right, wrong, scores: q1-q25, confidence, confidences[], nameConfidence? }`
-- `AutoCropResult` - Crop coordinates and rotation: `{ ymin, xmin, ymax, xmax, rotation }`
+### Rank list (`src/components/RankListPage.tsx`, `/ranklist`)
+Import an Excel or CSV file (name, right, wrong, then one column per question with 1, -1 or 0), then ranks, topic analysis (`RankList`), one student (`StudentDetail`) and the printed list (`PrintableRankList`). The type is `StudentResult` (`src/utils/studentResult.ts`). Everything stays in localStorage; the keys still start with `omr_` so that older saved results keep working.
 
 ## Study Day Posters (`src/components/lab/study-day-poster/`)
 

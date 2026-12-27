@@ -4,12 +4,11 @@ import { Setup } from './Setup';
 import { ManualMerge } from './ManualMerge';
 import { DuplicateResolver } from './DuplicateResolver';
 import { Results } from './Results';
-import { AISettings, defaultNameList } from './AISettings';
-import { AIConfirmation } from './AIConfirmation';
+import { NameListSettings, defaultNameList } from './NameListSettings';
+import { MatchConfirmation } from './MatchConfirmation';
 import { AttendanceMatcher } from './AttendanceMatcher';
 import { ExamFile, SubjectType, RawRecord, ProcessedRecord, StudentState, DayResult, Top20Entry } from './types';
-import { GoogleGenAI, Type } from '@google/genai';
-import { Settings, Zap, FileText, ArrowLeft } from 'lucide-react';
+import { ListOrdered, Zap, FileText, ArrowLeft } from 'lucide-react';
 
 type Step = 'setup' | 'manual_merge' | 'resolve_duplicates' | 'results';
 
@@ -28,10 +27,9 @@ export default function ATRList({ onBack }: ATRListProps) {
   const [resolutions, setResolutions] = useState<Record<string, string>>({});
   const [results, setResults] = useState<DayResult[]>([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isMatchingAI, setIsMatchingAI] = useState(false);
-  const [aiProposals, setAIProposals] = useState<Record<string, string> | null>(null);
-  const [isAIConfirmationOpen, setIsAIConfirmationOpen] = useState(false);
-  const [aiOfficialNames, setAIOfficialNames] = useState<string[]>([]);
+  const [proposals, setProposals] = useState<Record<string, string> | null>(null);
+  const [isConfirmationOpen, setIsConfirmationOpen] = useState(false);
+  const [officialNames, setOfficialNames] = useState<string[]>([]);
   const [isAttendanceMatcherOpen, setIsAttendanceMatcherOpen] = useState(false);
 
   useEffect(() => {
@@ -116,14 +114,6 @@ export default function ATRList({ onBack }: ATRListProps) {
     return bestMatch && bestMatch.score >= 45 ? bestMatch.name : null;
   };
 
-  const chunkArray = <T,>(items: T[], size: number): T[][] => {
-    const chunks: T[][] = [];
-    for (let i = 0; i < items.length; i += size) {
-      chunks.push(items.slice(i, i + size));
-    }
-    return chunks;
-  };
-
   const handleProcess = async (selectedExams: ExamFile[], right: number, wrong: number) => {
     setExams(selectedExams);
     setRightMarks(right);
@@ -204,100 +194,6 @@ export default function ATRList({ onBack }: ATRListProps) {
     calculateResults(exams, combinedResolutions, rightMarks, wrongMarks);
   };
 
-  const handleAIMatch = async () => {
-    const apiKey = localStorage.getItem('aims_ai_api_key');
-    const modelName = localStorage.getItem('aims_ai_model') || 'gemini-3.1-flash-preview';
-    const nameList = localStorage.getItem('aims_ai_name_list') || defaultNameList;
-    const batchSize = Math.max(1, parseInt(localStorage.getItem('aims_ai_batch_size') || '20', 10));
-
-    if (!apiKey) {
-      alert("Please configure AI settings first by clicking the settings icon in the header.");
-      setIsSettingsOpen(true);
-      return;
-    }
-
-    if (rawNames.length === 0) {
-      alert('No raw names are available for AI matching. Process exam files first.');
-      return;
-    }
-
-    setIsMatchingAI(true);
-    try {
-      const ai = new GoogleGenAI({ apiKey });
-      const officialNames = Array.from(
-        new Set([
-          ...nameList.split(',').map(name => name.trim()).filter(Boolean),
-          ...rawNames
-        ])
-      ).sort((a, b) => a.localeCompare(b));
-
-      const batches = chunkArray(rawNames, batchSize);
-      const allChanged: Record<string, string> = {};
-
-      for (const batch of batches) {
-        const currentResolutions = batch.map(rawName => {
-          const resolved = resolutions[rawName] || rawName;
-          return `${rawName}: ${resolved}`;
-        }).join('\n');
-
-        const prompt = `You are an expert at matching student names.
-I have a master list of official student names:
-${nameList}
-
-I have a batch of raw names extracted from exam sheets:
-${batch.join(', ')}
-
-Current resolved names for this batch are:
-${currentResolutions}
-
-For each raw name in this batch, choose the best matching canonical name from the master list.
-Only return a JSON object containing entries for raw names where the final canonical name should be different from the raw name.
-Do not include unchanged names.
-Return only valid JSON without extra text.`;
-
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: prompt,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: Type.OBJECT,
-              description: "A dictionary mapping only changed raw names to official names.",
-              additionalProperties: {
-                type: Type.STRING
-              }
-            }
-          }
-        });
-
-        if (response.text) {
-          const mapping = JSON.parse(response.text.trim());
-          Object.entries(mapping).forEach(([rawName, canonicalName]) => {
-            if (!rawName) return;
-            const normalized = String(canonicalName).trim();
-            if (normalized && normalized !== rawName) {
-              allChanged[rawName] = normalized;
-            }
-          });
-        }
-      }
-
-      if (Object.keys(allChanged).length === 0) {
-        setAIProposals(null);
-        alert('AI completed matching and found no changed mappings.');
-      } else {
-        setAIOfficialNames(officialNames);
-        setAIProposals(allChanged);
-        setIsAIConfirmationOpen(true);
-      }
-    } catch (error: any) {
-      console.error(error);
-      alert("AI Matching failed: " + error.message);
-    } finally {
-      setIsMatchingAI(false);
-    }
-  };
-
   const handleLogicMatch = () => {
     const nameList = localStorage.getItem('aims_ai_name_list') || defaultNameList;
     const officialNames = Array.from(
@@ -323,42 +219,42 @@ Return only valid JSON without extra text.`;
       return;
     }
 
-    setAIOfficialNames(officialNames);
-    setAIProposals(changedMatches);
-    setIsAIConfirmationOpen(true);
+    setOfficialNames(officialNames);
+    setProposals(changedMatches);
+    setIsConfirmationOpen(true);
   };
 
   const handleFixWithAttendance = () => {
     const nameList = localStorage.getItem('aims_ai_name_list') || defaultNameList;
     if (!nameList.trim()) {
-      alert('Please configure the attendance sheet names in AI settings first.');
+      alert('Please configure the attendance sheet names in the name list first.');
       setIsSettingsOpen(true);
       return;
     }
 
     const officialNames = nameList.split(',').map(name => name.trim()).filter(Boolean);
     if (officialNames.length === 0) {
-      alert('No names found in attendance sheet. Please add names in AI settings.');
+      alert('No names found in attendance sheet. Please add names in the name list.');
       setIsSettingsOpen(true);
       return;
     }
 
-    setAIOfficialNames(officialNames);
+    setOfficialNames(officialNames);
     setIsAttendanceMatcherOpen(true);
   };
 
-  const handleConfirmAIMapping = (updatedMappings: Record<string, string>) => {
+  const handleConfirmMatches = (updatedMappings: Record<string, string>) => {
     const combinedResolutions = { ...resolutions, ...updatedMappings };
     setResolutions(combinedResolutions);
     localStorage.setItem('aims_name_resolutions', JSON.stringify(combinedResolutions));
-    setAIProposals(null);
-    setIsAIConfirmationOpen(false);
-    alert('AI matches confirmed. You can continue reviewing or merge manually.');
+    setProposals(null);
+    setIsConfirmationOpen(false);
+    alert('Matches confirmed. You can continue reviewing or merge manually.');
   };
 
-  const handleCancelAIMapping = () => {
-    setAIProposals(null);
-    setIsAIConfirmationOpen(false);
+  const handleCancelMatches = () => {
+    setProposals(null);
+    setIsConfirmationOpen(false);
   };
 
   const handleAttendanceMatcherConfirm = (newResolutions: Record<string, string>) => {
@@ -538,9 +434,9 @@ Return only valid JSON without extra text.`;
             <button
               onClick={() => setIsSettingsOpen(true)}
               className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-full transition-colors"
-              title="AI Settings"
+              title="Name list"
             >
-              <Settings className="w-5 h-5" />
+              <ListOrdered className="w-5 h-5" />
             </button>
             {step !== 'setup' && (
               <button
@@ -569,22 +465,7 @@ Return only valid JSON without extra text.`;
           <div className="space-y-4 max-w-4xl mx-auto">
             <div className="flex flex-wrap justify-end gap-3 px-6">
               <button
-                onClick={handleAIMatch}
-                disabled={isMatchingAI}
-                className="flex items-center gap-2 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-purple-400 transition-colors font-medium shadow-sm"
-              >
-                {isMatchingAI ? (
-                  <span className="animate-pulse">Matching with AI...</span>
-                ) : (
-                  <>
-                    <Settings className="w-4 h-4" />
-                    Auto-Match with AI
-                  </>
-                )}
-              </button>
-              <button
                 onClick={handleLogicMatch}
-                disabled={isMatchingAI}
                 className="flex items-center gap-2 px-4 py-2 bg-yellow-500 text-white rounded-lg hover:bg-yellow-600 disabled:bg-yellow-300 transition-colors font-medium shadow-sm"
               >
                 <Zap className="w-4 h-4" />
@@ -592,7 +473,6 @@ Return only valid JSON without extra text.`;
               </button>
               <button
                 onClick={handleFixWithAttendance}
-                disabled={isMatchingAI}
                 className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-green-400 transition-colors font-medium shadow-sm"
               >
                 <FileText className="w-4 h-4" />
@@ -619,17 +499,17 @@ Return only valid JSON without extra text.`;
         )}
       </main>
 
-      {aiProposals && (
-        <AIConfirmation
-          isOpen={isAIConfirmationOpen}
-          proposedResolutions={aiProposals}
-          officialNames={aiOfficialNames}
-          onClose={handleCancelAIMapping}
-          onConfirm={handleConfirmAIMapping}
+      {proposals && (
+        <MatchConfirmation
+          isOpen={isConfirmationOpen}
+          proposedResolutions={proposals}
+          officialNames={officialNames}
+          onClose={handleCancelMatches}
+          onConfirm={handleConfirmMatches}
         />
       )}
 
-      <AISettings
+      <NameListSettings
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
       />
@@ -638,7 +518,7 @@ Return only valid JSON without extra text.`;
         isOpen={isAttendanceMatcherOpen}
         onClose={() => setIsAttendanceMatcherOpen(false)}
         rawNames={rawNames}
-        attendanceNames={aiOfficialNames}
+        attendanceNames={officialNames}
         currentResolutions={resolutions}
         onConfirm={handleAttendanceMatcherConfirm}
       />

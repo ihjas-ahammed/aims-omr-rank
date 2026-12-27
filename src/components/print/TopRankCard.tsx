@@ -1,12 +1,12 @@
 import React from 'react';
-import { OMRResult } from '../../services/geminiService';
+import { StudentResult } from '../../utils/studentResult';
 import { Chapter } from '../../utils/topicParser';
 import CosmicDotGrid from '../common/CosmicDotGrid';
 import ChapterProgressBars from './ChapterProgressBars';
 import CircularProgress from '../common/CircularProgress';
 
 interface TopRankCardProps {
-  student: OMRResult;
+  student: StudentResult;
   rank: number;
   score: number;
   chapters: Chapter[];

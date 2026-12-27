@@ -1,5 +1,4 @@
 import { ref, get, onValue, update, set, remove } from 'firebase/database';
-import { GoogleGenAI } from '@google/genai';
 import { rtdb } from './firebaseService';
 
 // LocalStorage cache keys for instant startup & offline-first speed
@@ -883,38 +882,6 @@ export const scorecardsApi = {
       await update(ref(rtdb, `exam_answer_keys/${rtdbKey}`), record);
     }
     return { success: true, question_count: qCount };
-  },
-
-  async generateAnswerKeyJson({ files = [] }: { files?: File[] | null }) {
-    const apiKey =
-      (typeof process !== 'undefined' && (process as any).env?.GEMINI_API_KEY) ||
-      import.meta.env.VITE_GEMINI_API_KEY ||
-      localStorage.getItem('aims_gemini_api_key') ||
-      '';
-    if (!apiKey) {
-      throw new Error('Gemini API key not configured. Set localStorage aims_gemini_api_key or VITE_GEMINI_API_KEY.');
-    }
-    const prompt = String((window as any).AIMS_VALUATION_PROMPT || '');
-    const parts: any[] = [{ text: prompt }];
-    for (const file of files || []) {
-      const buf = await file.arrayBuffer();
-      const bytes = new Uint8Array(buf);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      parts.push({
-        inlineData: {
-          mimeType: file.type || 'application/pdf',
-          data: btoa(bin),
-        },
-      });
-    }
-    const ai = new GoogleGenAI({ apiKey });
-    const resp = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [{ role: 'user', parts }],
-    });
-    const text = (resp.text || '').replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
-    return { success: true, answer_key: JSON.parse(text) };
   },
 
   async matchAttendanceNames(file: string, students: Array<{ rowIndex: number; name: string; phone?: string }>) {

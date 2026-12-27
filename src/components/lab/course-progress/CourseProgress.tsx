@@ -72,7 +72,7 @@ export default function CourseProgress({ onBack }: { onBack: () => void }) {
   useEffect(() => {
     document.title = 'AIMS - Course Progress';
     fetchData();
-    return () => { document.title = 'OMR Checker Pro'; };
+    return () => { document.title = 'AIMS'; };
   }, []);
 
   const migrateSubject = (sub: any): SubjectProgress => ({

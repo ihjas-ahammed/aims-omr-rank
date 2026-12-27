@@ -2,6 +2,9 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { clearAiSettings } from './utils/clearAiSettings';
+
+clearAiSettings();
 
 // After an update, a tab that was already open asks for page files that are gone. Reload it once.
 window.addEventListener('vite:preloadError', (event) => {

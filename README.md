@@ -1,20 +1,12 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# AIMS Plus Lab
 
-# Run and deploy your AI Studio app
+Marks and scorecards, attendance, rank lists, online exams, study progress, timetables, fees and posters of AIMS Plus.
 
-This contains everything you need to run your app locally.
+Live: https://aims-plus-evaluation.web.app
 
-View your app in AI Studio: https://ai.studio/apps/3460723e-16f8-44f6-98f7-af751bdc7671
+## Run locally
 
-## Run Locally
+1. Install Node.js, then the locked versions: `npx npm@11 ci`
+2. Start the app: `npm run dev` (port 3000)
 
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+`npm run build` makes the production build in `dist/`.

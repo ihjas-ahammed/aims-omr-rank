@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   X, ClipboardPaste, FileSpreadsheet, Check, AlertTriangle, 
   Calendar, Clock, BookOpen, Sparkles, ArrowRight, RotateCcw,
-  Layers, Plus, ScanLine, Loader2
+  Layers, Plus
 } from 'lucide-react';
 import { 
   parseClipboardTimetable, 
@@ -10,7 +10,6 @@ import {
   ParsedClipboardClass 
 } from '../../../utils/timetableClipboardParser';
 import { saveTeacherMappingsData } from '../../../services/firebaseService';
-import { extractTextWithQuickOcr } from '../../../services/quickOcrService';
 
 interface Props {
   isOpen: boolean;
@@ -57,33 +56,6 @@ export const PasteTimetableModal: React.FC<Props> = ({
 
   // Clipboard read feedback
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
-
-  // Quick OCR Extraction State
-  const imageOcrInputRef = useRef<HTMLInputElement>(null);
-  const [ocrExtracting, setOcrExtracting] = useState(false);
-  const [ocrExtractStatus, setOcrExtractStatus] = useState('');
-
-  const handleOcrImageFile = async (imgFile: File) => {
-    setOcrExtracting(true);
-    setOcrExtractStatus('Reading screenshot text...');
-    try {
-      const text = await extractTextWithQuickOcr(imgFile, (p) => {
-        setOcrExtractStatus(p.status);
-      });
-      if (text && text.trim()) {
-        setRawText(text);
-        setClipboardNotice('Extracted text from screenshot using Quick OCR!');
-        setTimeout(() => setClipboardNotice(null), 3500);
-      } else {
-        alert('No legible text was found in this screenshot. Please try a clearer image.');
-      }
-    } catch (err: any) {
-      alert(`OCR Error: ${err?.message || 'Could not extract text'}`);
-    } finally {
-      setOcrExtracting(false);
-      setOcrExtractStatus('');
-    }
-  };
 
   useEffect(() => {
     if (isOpen) {
@@ -276,7 +248,7 @@ export const PasteTimetableModal: React.FC<Props> = ({
             </div>
             <div>
               <h3 className="font-black text-sm text-[#062e5b] flex items-center gap-2">
-                Paste Excel Timetable (Direct / No AI)
+                Paste Excel Timetable
                 <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                   Instant 0s
                 </span>
@@ -306,37 +278,6 @@ export const PasteTimetableModal: React.FC<Props> = ({
                 <ClipboardPaste className="w-3.5 h-3.5" />
                 Paste from Clipboard
               </button>
-
-              <button
-                type="button"
-                onClick={() => imageOcrInputRef.current?.click()}
-                disabled={ocrExtracting}
-                className="px-3 py-1.5 font-bold text-indigo-700 bg-indigo-50 border border-indigo-300 hover:bg-indigo-100 flex items-center gap-1.5 transition-colors shadow-xs"
-                title="Upload screenshot or photo to extract text automatically via Quick OCR"
-              >
-                {ocrExtracting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-                    <span>{ocrExtractStatus || 'Running OCR...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <ScanLine className="w-3.5 h-3.5 text-indigo-600" />
-                    <span>Extract from Screenshot (OCR)</span>
-                  </>
-                )}
-              </button>
-              <input
-                ref={imageOcrInputRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    handleOcrImageFile(e.target.files[0]);
-                  }
-                }}
-              />
 
               <button
                 onClick={() => setRawText(EXAMPLE_CLIPBOARD_TEXT)}

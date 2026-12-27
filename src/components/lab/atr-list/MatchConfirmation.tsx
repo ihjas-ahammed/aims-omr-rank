@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, CheckCircle2 } from 'lucide-react';
 
-interface AIConfirmationProps {
+interface MatchConfirmationProps {
   isOpen: boolean;
   proposedResolutions: Record<string, string>;
   officialNames: string[];
@@ -9,13 +9,13 @@ interface AIConfirmationProps {
   onConfirm: (updatedResolutions: Record<string, string>) => void;
 }
 
-export function AIConfirmation({
+export function MatchConfirmation({
   isOpen,
   proposedResolutions,
   officialNames,
   onClose,
   onConfirm,
-}: AIConfirmationProps) {
+}: MatchConfirmationProps) {
   const [workingResolutions, setWorkingResolutions] = useState<Record<string, string>>(proposedResolutions);
 
   useEffect(() => {
@@ -41,8 +41,7 @@ export function AIConfirmation({
       <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between p-6 border-b border-gray-100">
           <div>
-            <h2 className="text-xl font-bold text-gray-900">Confirm AI Name Matches</h2>
-            <p className="text-sm text-gray-500 mt-1">Review and adjust the AI-suggested mappings before saving.</p>
+            <h2 className="text-xl font-bold text-gray-900">Confirm Name Matches</h2>
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
             <X className="w-5 h-5" />
@@ -50,10 +49,6 @@ export function AIConfirmation({
         </div>
 
         <div className="overflow-y-auto p-6 space-y-4 flex-1">
-          <div className="text-sm text-gray-600">
-            The AI has proposed matches for your raw names. Edit any suggestion by choosing a different official name or keeping the raw name.
-          </div>
-
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {Object.keys(workingResolutions).sort((a, b) => a.localeCompare(b)).map(rawName => (
               <div key={rawName} className="rounded-2xl border border-gray-200 bg-gray-50 p-4 space-y-3">
@@ -77,10 +72,7 @@ export function AIConfirmation({
           </div>
         </div>
 
-        <div className="border-t border-gray-100 p-6 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
-          <div className="text-sm text-gray-500">
-            Tip: choose the official name that best matches the attendance list if the AI suggestion looks wrong.
-          </div>
+        <div className="border-t border-gray-100 p-6 flex flex-col gap-3 sm:flex-row sm:justify-end sm:items-center">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <button
               onClick={onClose}
@@ -93,7 +85,7 @@ export function AIConfirmation({
               className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-blue-600 text-white hover:bg-blue-700 transition-colors"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Confirm AI Matches
+              Confirm Matches
             </button>
           </div>
         </div>

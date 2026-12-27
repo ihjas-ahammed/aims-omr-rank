@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { OMRResult } from '../services/geminiService';
+import { StudentResult } from '../utils/studentResult';
 import { parseTopicMapping, Chapter } from '../utils/topicParser';
 import { getStudentImage } from '../services/db';
 import StudentRankCard from './print/StudentRankCard';
@@ -8,7 +8,7 @@ import PrintSettingsBar from './print/PrintSettingsBar';
 import PrintHeader from './print/PrintHeader';
 
 interface PrintableRankListProps {
-  files: { result?: OMRResult }[];
+  files: { result?: StudentResult }[];
   topicMapping: string;
   parsedTopicMapping?: any;
   numQuestions: number;
@@ -38,7 +38,7 @@ export default function PrintableRankList({ files, topicMapping, parsedTopicMapp
 
   const chapters: Chapter[] = parsedTopicMapping || parseTopicMapping(topicMapping);
   
-  const calculateScore = (student: OMRResult) => (student.right * 4) - student.wrong;
+  const calculateScore = (student: StudentResult) => (student.right * 4) - student.wrong;
 
   const sortedResults = files
     .filter(f => f.result)
@@ -79,7 +79,7 @@ export default function PrintableRankList({ files, topicMapping, parsedTopicMapp
     loadImages();
   }, [rankedResults]);
 
-  const displayPodium: Array<{ student: OMRResult, rank: number }> = [];
+  const displayPodium: Array<{ student: StudentResult, rank: number }> = [];
   [...podiumStudents].sort((a,b) => a.rank - b.rank).forEach((item, i) => {
     if (i % 2 === 0) displayPodium.push({ student: item.student, rank: item.rank });
     else displayPodium.unshift({ student: item.student, rank: item.rank });

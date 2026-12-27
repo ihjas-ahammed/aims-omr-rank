@@ -1,10 +1,10 @@
 import React from 'react';
 import { Chapter } from '../../utils/topicParser';
-import { OMRResult } from '../../services/geminiService';
+import { StudentResult } from '../../utils/studentResult';
 
 interface Props {
   chapters: Chapter[];
-  student: OMRResult;
+  student: StudentResult;
   compact?: boolean;
   showPercent?: boolean;
   showNames?: boolean;

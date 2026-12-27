@@ -13,7 +13,7 @@ import {
   createTimetableZipArchive,
   captureTimetableCardBlob 
 } from '../../../utils/timetableCardExport';
-import { getAutoIconForSubject } from '../../../services/timetableAiService';
+import { getAutoIconForSubject } from '../../../utils/timetableClipboardParser';
 
 export interface QuickClassConfig {
   className: string;

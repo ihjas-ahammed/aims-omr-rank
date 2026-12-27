@@ -1,12 +1,12 @@
 import React from 'react';
 import { Camera, Image as ImageIcon } from 'lucide-react';
-import { OMRResult } from '../../services/geminiService';
+import { StudentResult } from '../../utils/studentResult';
 import { Chapter } from '../../utils/topicParser';
 import CosmicDotGrid from '../common/CosmicDotGrid';
 import CircularProgress from '../common/CircularProgress';
 
 interface AppTopRankCardProps {
-  student: OMRResult;
+  student: StudentResult;
   rank: number;
   score: number;
   chapters: Chapter[];
@@ -25,7 +25,7 @@ export default function AppTopRankCard({
   dotCols, dotSize, dotGap
 }: AppTopRankCardProps) {
   
-  const calculateChapterProgress = (studentData: OMRResult, chapter: Chapter) => {
+  const calculateChapterProgress = (studentData: StudentResult, chapter: Chapter) => {
     if (chapter.questions.length === 0) return 0;
     let correct = 0;
     chapter.questions.forEach(q => {

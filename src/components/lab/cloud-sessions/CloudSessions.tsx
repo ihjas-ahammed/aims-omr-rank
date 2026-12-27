@@ -120,7 +120,7 @@ export default function CloudSessions({ onBack }: Props) {
       </div>
 
       <p className="text-gray-600 text-sm sm:text-base">
-        Backup your current browser data (localStorage & cookies) to the cloud. You can restore these settings on any device to easily sync your AI configurations, fee targets, and temporary session data.
+        Backup your current browser data (localStorage & cookies) to the cloud. You can restore these settings on any device to easily sync your fee targets, and temporary session data.
       </p>
 
       {!isFirebaseConfigured && (

@@ -26,8 +26,8 @@ export function parseTopicMapping(mappingText: string): Chapter[] {
       chapters.push(currentChapter);
     } else if (trimmed.startsWith('*') && currentChapter) {
       // New topic
-      // Example: *   **Magnetic Force on a Charge:** Q1, Q2
-      const topicMatch = trimmed.match(/\*\s*\*\*(.*?):\*\*\s*(.*)/);
+      // Example: *   **Magnetic Force on a Charge:** Q1, Q2 (the ** are optional)
+      const topicMatch = trimmed.match(/\*\s*\*\*(.*?):\*\*\s*(.*)/) || trimmed.match(/^\*\s*(.+):\s*(.*)$/);
       if (topicMatch) {
         const topicName = topicMatch[1].trim();
         const questionsStr = topicMatch[2].trim();

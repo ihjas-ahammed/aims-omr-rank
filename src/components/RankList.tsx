@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { OMRResult } from '../services/geminiService';
+import { StudentResult } from '../utils/studentResult';
 import { parseTopicMapping, Chapter } from '../utils/topicParser';
 import { getStudentImage, saveStudentImage } from '../services/db';
 import { ArrowLeft, Printer, Search, Settings2 } from 'lucide-react';
@@ -8,12 +8,12 @@ import AppStandardRankCard from './ranklist/AppStandardRankCard';
 import ClassDashboard from './ranklist/ClassDashboard';
 
 interface RankListProps {
-  files: { result?: OMRResult }[];
+  files: { result?: StudentResult }[];
   topicMapping: string;
   parsedTopicMapping?: any;
   numQuestions: number;
   onBack: () => void;
-  onStudentClick: (student: OMRResult) => void;
+  onStudentClick: (student: StudentResult) => void;
   onPrintableClick: () => void;
 }
 
@@ -37,7 +37,7 @@ export default function RankList({ files, topicMapping, parsedTopicMapping, numQ
 
   const chapters: Chapter[] = parsedTopicMapping || parseTopicMapping(topicMapping);
   
-  const calculateScore = (student: OMRResult) => (student.right * 4) - student.wrong;
+  const calculateScore = (student: StudentResult) => (student.right * 4) - student.wrong;
 
   const sortedResults = files
     .filter(f => f.result)

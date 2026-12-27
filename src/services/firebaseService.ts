@@ -569,16 +569,7 @@ export async function deleteCompensationResponse(id: string): Promise<void> {
   await deleteDoc(doc(db, 'compensation_responses', id));
 }
 
-// ---------------- Timetable Manager & Global AI Key ----------------
-export const DEFAULT_GLOBAL_GEMINI_API_KEY = "AIzaSyAe1bCB1GHTJhD0rJbG3D9TLDE3KsILMAo";
-
-export const LEAKED_BLOCKED_KEYS = [
-  "AIzaSyBaXtDi_OglFxqKWNDDNqXXYHSjeO8n-rQ",
-  "AIzaSyAT2oFfKW8mfPT8iP-SetxXfeFdwfFi0ro",
-  "AIzaSyA88qBFpFuxgZTOmE5qRCzaAYqcQlPRRoA",
-  "AIzaSyC6BuQvYUAb5kFd5W2tazuD0kAtTSuYMfs"
-];
-
+// ---------------- Timetable Manager ----------------
 export const DEFAULT_TEACHER_MAPPINGS: Record<string, string> = {
   "ABR": "PHYSICS",
   "ARJ": "PHYSICS",
@@ -601,65 +592,6 @@ export const DEFAULT_TEACHER_MAPPINGS: Record<string, string> = {
   "ENG": "ENGLISH",
   "CS": "COMPUTER SCIENCE"
 };
-
-export async function getGlobalAiApiKey(): Promise<string> {
-  let localKey = localStorage.getItem('aims_global_ai_api_key');
-  if (localKey && LEAKED_BLOCKED_KEYS.includes(localKey.trim())) {
-    localStorage.removeItem('aims_global_ai_api_key');
-    localKey = null;
-  }
-  if (localKey && localKey.trim()) return localKey.trim();
-
-  if (!db) {
-    localStorage.setItem('aims_global_ai_api_key', DEFAULT_GLOBAL_GEMINI_API_KEY);
-    return DEFAULT_GLOBAL_GEMINI_API_KEY;
-  }
-
-  // 1. Fetch from Firestore secrets collection
-  try {
-    const secretsRef = doc(db, 'secrets', 'apikeys');
-    const secretSnap = await getDoc(secretsRef);
-    if (secretSnap.exists()) {
-      const data = secretSnap.data();
-      const k = (data?.global_gemini_api_key || data?.gemini_api_key || data?.apiKey || '').trim();
-      if (k && !LEAKED_BLOCKED_KEYS.includes(k)) {
-        localStorage.setItem('aims_global_ai_api_key', k);
-        return k;
-      }
-    }
-  } catch (e) {}
-
-  // 2. Fallback to app_data
-  try {
-    const docRef = doc(db, 'app_data', 'global_ai_settings');
-    const snap = await getDoc(docRef);
-    if (snap.exists()) {
-      const data = snap.data();
-      const k = (data?.gemini_api_key || data?.apiKey || '').trim();
-      if (k && !LEAKED_BLOCKED_KEYS.includes(k)) {
-        localStorage.setItem('aims_global_ai_api_key', k);
-        return k;
-      }
-    }
-  } catch (err) {
-    console.warn("Failed to fetch global AI key from Firestore, using verified default:", err);
-  }
-
-  localStorage.setItem('aims_global_ai_api_key', DEFAULT_GLOBAL_GEMINI_API_KEY);
-  return DEFAULT_GLOBAL_GEMINI_API_KEY;
-}
-
-export async function saveGlobalAiApiKey(apiKey: string): Promise<void> {
-  const cleanKey = apiKey.trim();
-  localStorage.setItem('aims_global_ai_api_key', cleanKey);
-  if (!db) return;
-  try {
-    const docRef = doc(db, 'app_data', 'global_ai_settings');
-    await setDoc(docRef, { apiKey: cleanKey, updatedAt: serverTimestamp() }, { merge: true });
-  } catch (err) {
-    console.error("Failed to save global AI key to Firestore:", err);
-  }
-}
 
 export async function getTimetablesDataset(): Promise<{ days: any[] }> {
   const localStr = localStorage.getItem('aims_timetables_dataset');

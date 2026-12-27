@@ -92,7 +92,7 @@ export const TeacherMappingsModal: React.FC<Props> = ({
         {/* Content */}
         <div className="p-4 overflow-y-auto space-y-4 flex-1">
           <p className="text-xs text-slate-500">
-            Configure teacher code to subject mapping. When scanning images or raw schedule text, teacher codes will automatically resolve to these subjects. Synced globally via Firebase.
+            Configure teacher code to subject mapping. When pasting a timetable, teacher codes will automatically resolve to these subjects. Synced globally via Firebase.
           </p>
 
           {/* Add Row */}

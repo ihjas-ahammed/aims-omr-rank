@@ -1,11 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { OMRResult } from '../services/geminiService';
+import { StudentResult } from '../utils/studentResult';
 import { parseTopicMapping } from '../utils/topicParser';
 import { getStudentImage, saveStudentImage } from '../services/db';
 import { ArrowLeft, Camera, Image as ImageIcon, CheckCircle2, XCircle, Circle, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface StudentDetailProps {
-  student: OMRResult;
+  student: StudentResult;
   topicMapping: string;
   parsedTopicMapping?: any;
   onBack: () => void;

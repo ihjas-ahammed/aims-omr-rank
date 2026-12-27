@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
-  BarChart2, BookOpen, CalendarDays, Calculator, CheckSquare, ClipboardList, CloudUpload, Crop, FileCheck, FileSignature,
-  FileText, Fingerprint, GraduationCap, HandCoins, Image as ImageIcon, IdCard, ListOrdered, MonitorPlay, Moon, Presentation,
-  Receipt, RefreshCw, Search, Smartphone, TrendingUp, Zap, type LucideIcon,
+  BarChart2, BookOpen, CalendarDays, Calculator, CheckSquare, ClipboardList, CloudUpload, Fingerprint, GraduationCap, HandCoins, Image as ImageIcon, IdCard, ListOrdered, MonitorPlay, Moon, Presentation,
+  Receipt, RefreshCw, Search, Smartphone, TrendingUp, Trophy, Zap, type LucideIcon,
 } from 'lucide-react';
 import type { ViewState } from '../App';
 
@@ -26,18 +25,15 @@ const GROUPS: { name: string; pages: Page[] }[] = [
       { title: 'Attendance', about: 'Daily attendance from the biometric devices', icon: Fingerprint, view: 'atd', words: 'atd present absent' },
       { title: 'Score analysis', about: 'Charts and printed records from score sheets', icon: BarChart2, view: 'lab-score-analysis', words: 'csv' },
       { title: 'ATR list', about: 'Rankings and hat-tricks from exam Excel files', icon: ListOrdered, view: 'lab-atr-list', words: 'rank' },
+      { title: 'Rank list', about: 'Ranks and printed lists from an Excel file', icon: Trophy, view: 'ranklist', words: 'topic analysis csv' },
       { title: 'Improvement scores', about: 'Improvement exam scores', icon: TrendingUp, view: 'improvement-score', admin: 'improvement-score-admin' },
     ],
   },
   {
     name: 'Exams',
     pages: [
-      { title: 'OMR grading', about: 'Grade OMR sheets and make rank lists', icon: FileCheck, view: 'home', words: 'evaluate sheet rank' },
-      { title: 'Descriptive evaluation', about: 'Grade handwritten answer sheets', icon: FileSignature, view: 'lab-descriptive', words: 'answer sheet' },
       { title: 'Online exams', about: 'Run exams and grade uploaded answers', icon: MonitorPlay, view: 'admin-online-exams', words: 'mcq' },
       { title: 'Practice exams', about: 'Set up exams and see their results', icon: ClipboardList, view: 'lab-exams', words: 'test' },
-      { title: 'Question paper maker', about: 'Build question papers and export them', icon: FileText, view: 'lab-qp-maker', words: 'qp' },
-      { title: 'Auto crop', about: 'Straighten and crop photos of sheets', icon: Crop, view: 'lab-crop', words: 'image scan' },
     ],
   },
   {
@@ -58,7 +54,7 @@ const GROUPS: { name: string; pages: Page[] }[] = [
     name: 'Office',
     pages: [
       { title: 'Timetable', about: 'Daily batch timetable and its poster', icon: CalendarDays, view: 'lab-timetable' },
-      { title: 'Fee logger', about: 'Record fees or scan a ledger', icon: Receipt, view: 'lab-fee-logger', words: 'payment' },
+      { title: 'Fee logger', about: 'Record fees and see who has paid', icon: Receipt, view: 'lab-fee-logger', words: 'payment' },
       { title: 'Revaluation', about: 'Revaluation requests for B1, B2 and B3', icon: RefreshCw, view: 'revaluation-form', admin: 'lab-revaluation-responses' },
       { title: 'Compensation', about: 'Compensation requests', icon: HandCoins, view: 'compensation-form', admin: 'lab-compensation-responses' },
       { title: 'Presenter', about: 'Control slides on another screen', icon: Presentation, view: 'lab-aims-present', words: 'aims present' },

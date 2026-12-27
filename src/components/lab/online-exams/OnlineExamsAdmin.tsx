@@ -35,12 +35,6 @@ import {
   saveOnlineExam, 
   deleteOnlineExam 
 } from "../../../services/onlineExamService";
-import { 
-  generateExamWithAI, 
-  AIExamFileAttachment 
-} from "../../../services/gemini/aiExamGeneratorService";
-import { processImage } from "../../../utils/imageProcessing";
-
 interface OnlineExamsAdminProps {
   onBack?: () => void;
   onNavigateToEvaluation?: (examId: string) => void;
@@ -71,21 +65,6 @@ export default function OnlineExamsAdmin({ onBack, onNavigateToEvaluation }: Onl
   // Quick generator helper state
   const [quickMcqCount, setQuickMcqCount] = useState(10);
   const [quickDescCount, setQuickDescCount] = useState(2);
-
-  // AI Exam Generator Modal state
-  const [isAiModalOpen, setIsAiModalOpen] = useState(false);
-  const [aiPrompt, setAiPrompt] = useState("");
-  const [aiSubject, setAiSubject] = useState("Physics");
-  const [aiClass, setAiClass] = useState("Plus One Science");
-  const [aiDuration, setAiDuration] = useState(45);
-  const [aiNumMcq, setAiNumMcq] = useState(10);
-  const [aiNumDesc, setAiNumDesc] = useState(2);
-  const [aiAttachments, setAiAttachments] = useState<AIExamFileAttachment[]>([]);
-  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     loadExams();
@@ -298,100 +277,6 @@ export default function OnlineExamsAdmin({ onBack, onNavigateToEvaluation }: Onl
     setQuestions(totalQ);
   };
 
-  // -------------------------------------------------------------
-  // AI File Upload Handlers
-  // -------------------------------------------------------------
-  const handleAiFileUpload = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setAiError(null);
-
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      try {
-        let base64 = '';
-        let fileType = file.type || 'application/octet-stream';
-
-        if (file.type && file.type.startsWith('image/')) {
-          // Auto-compress large camera snaps / images for AI
-          const processed = await processImage(file, 1200, 0, 0.7);
-          base64 = processed.base64;
-          fileType = processed.mimeType;
-        } else {
-          const reader = new FileReader();
-          const base64Promise = new Promise<string>((resolve, reject) => {
-            reader.onload = () => {
-              const result = reader.result as string;
-              const b64 = result.split(',')[1];
-              resolve(b64);
-            };
-            reader.onerror = reject;
-          });
-          reader.readAsDataURL(file);
-          base64 = await base64Promise;
-        }
-
-        setAiAttachments(prev => [
-          ...prev,
-          {
-            name: file.name,
-            type: fileType,
-            base64
-          }
-        ]);
-      } catch (err: any) {
-        console.error("Error reading file for AI:", err);
-        setAiError(`Failed to read file ${file.name}: ${err.message}`);
-      }
-    }
-  };
-
-  const handleRemoveAiAttachment = (index: number) => {
-    setAiAttachments(prev => prev.filter((_, i) => i !== index));
-  };
-
-  // -------------------------------------------------------------
-  // Run AI Exam Generator
-  // -------------------------------------------------------------
-  const handleGenerateWithAI = async () => {
-    if (!aiPrompt.trim() && aiAttachments.length === 0) {
-      setAiError("Please enter prompt instructions or attach at least one question paper document / image.");
-      return;
-    }
-
-    setIsGeneratingAi(true);
-    setAiError(null);
-
-    try {
-      const generated = await generateExamWithAI({
-        instructions: aiPrompt,
-        attachments: aiAttachments,
-        subject: aiSubject,
-        className: aiClass,
-        targetDurationMinutes: aiDuration,
-        numMcq: aiNumMcq,
-        numDescriptive: aiNumDesc
-      });
-
-      // Populate created exam modal with generated data
-      setEditingExamId(null);
-      setTitle(generated.title);
-      setSubject(generated.subject || aiSubject);
-      setClassName(generated.className || aiClass);
-      setInstructions(generated.instructions || "Answer all questions carefully.");
-      setDurationMinutes(generated.durationMinutes || aiDuration);
-      setQuestions(generated.questions || []);
-
-      // Close AI modal and open the Exam Editor for review!
-      setIsAiModalOpen(false);
-      setIsCreateModalOpen(true);
-    } catch (err: any) {
-      console.error("AI Exam Generation Error:", err);
-      setAiError(err.message || "Failed to generate exam with AI.");
-    } finally {
-      setIsGeneratingAi(false);
-    }
-  };
-
   const handleSaveExam = async () => {
     if (!title.trim()) {
       alert("Please enter an Exam Title.");
@@ -477,24 +362,12 @@ export default function OnlineExamsAdmin({ onBack, onNavigateToEvaluation }: Onl
               </span>
             </div>
             <p className="text-xs sm:text-sm text-slate-400">
-              Create and evaluate online tests with direct B2 camera photo uploads and AI generator
+              Create and evaluate online tests with direct B2 camera photo uploads
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
-          {/* AI Generator Button */}
-          <button
-            onClick={() => {
-              setAiError(null);
-              setIsAiModalOpen(true);
-            }}
-            className="flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white rounded-xl text-xs sm:text-sm font-black shadow-lg shadow-purple-600/30 transition-all cursor-pointer hover:scale-102"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>✨ AI Exam Generator</span>
-          </button>
-
           {/* Manual Create Button */}
           <button
             onClick={() => handleOpenCreateModal()}
@@ -534,14 +407,8 @@ export default function OnlineExamsAdmin({ onBack, onNavigateToEvaluation }: Onl
           <ClipboardList className="w-12 h-12 mx-auto text-slate-600" />
           <div>
             <h3 className="text-base font-bold text-slate-300">No Online Exams Created Yet</h3>
-            <p className="text-xs text-slate-500 mt-1">Click "✨ AI Exam Generator" or "Create Exam" to start conducting online tests.</p>
+            <p className="text-xs text-slate-500 mt-1">Click "Create Exam" to start conducting online tests.</p>
           </div>
-          <button
-            onClick={() => setIsAiModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-purple-600 to-indigo-600 text-white text-xs font-bold rounded-xl shadow cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" /> Try AI Exam Generator
-          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
@@ -651,227 +518,7 @@ export default function OnlineExamsAdmin({ onBack, onNavigateToEvaluation }: Onl
       )}
 
       {/* ========================================================= */}
-      {/* MODAL 1: AI EXAM GENERATOR MODAL (Multimodal GenAI)       */}
-      {/* ========================================================= */}
-      {isAiModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          <div className="bg-slate-900 border border-purple-500/40 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl shadow-purple-900/30 animate-in fade-in zoom-in duration-150 my-auto">
-            
-            {/* AI Header */}
-            <div className="p-4 sm:p-6 border-b border-slate-800 bg-gradient-to-r from-purple-950/60 via-slate-900 to-indigo-950/60 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 bg-gradient-to-tr from-purple-600 to-pink-600 rounded-2xl text-white shadow-lg shadow-purple-600/30">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-black text-white flex items-center gap-2">
-                    AI Exam Generator
-                    <span className="px-2 py-0.5 bg-purple-500/20 text-purple-300 text-[10px] font-bold rounded-md uppercase">
-                      Gemini Multimodal
-                    </span>
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Upload documents/images or type a prompt to instantly draft exam questions
-                  </p>
-                </div>
-              </div>
-              <button 
-                onClick={() => !isGeneratingAi && setIsAiModalOpen(false)}
-                className="w-8 h-8 flex items-center justify-center rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer disabled:opacity-50"
-                disabled={isGeneratingAi}
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* AI Body */}
-            <div className="p-4 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto text-xs sm:text-sm">
-              
-              {/* Error Box */}
-              {aiError && (
-                <div className="p-3 bg-rose-500/15 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
-                  <span>{aiError}</span>
-                </div>
-              )}
-
-              {/* Step 1: Prompt & Instructions */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
-                  1. Instructions / Syllabus / Topic Description
-                </label>
-                <textarea
-                  rows={3}
-                  value={aiPrompt}
-                  onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="e.g. Create a 25-mark Physics test from Class 11 Units & Measurements. Include 10 MCQs and 2 Descriptive derivation questions."
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:border-purple-500 text-xs sm:text-sm"
-                />
-              </div>
-
-              {/* Step 2: Attachments (Question Paper Images or PDF Docs) */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-1">
-                  2. Attach Question Paper Materials (Images / PDF / Text)
-                </label>
-                
-                <div className="flex items-center gap-2 flex-wrap mb-2">
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    multiple
-                    accept="image/*,application/pdf,text/plain"
-                    onChange={(e) => handleAiFileUpload(e.target.files)}
-                    className="hidden"
-                  />
-                  <input
-                    type="file"
-                    ref={cameraInputRef}
-                    accept="image/*"
-                    capture="environment"
-                    onChange={(e) => handleAiFileUpload(e.target.files)}
-                    className="hidden"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <FileUp className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Upload Documents / Images</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => cameraInputRef.current?.click()}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 rounded-xl text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <Camera className="w-3.5 h-3.5 text-pink-400" />
-                    <span>Snap Photo (Camera)</span>
-                  </button>
-                </div>
-
-                {/* Attachment Chips */}
-                {aiAttachments.length > 0 && (
-                  <div className="flex flex-wrap gap-2 p-3 bg-slate-950/80 border border-slate-800 rounded-xl">
-                    {aiAttachments.map((att, idx) => (
-                      <div 
-                        key={idx}
-                        className="flex items-center gap-1.5 px-2.5 py-1 bg-purple-950/50 border border-purple-500/30 rounded-lg text-purple-200 text-xs font-mono"
-                      >
-                        <span className="truncate max-w-[150px]">{att.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveAiAttachment(idx)}
-                          className="text-purple-400 hover:text-rose-400"
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Step 3: Preset Configuration Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-2">
-                <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1">Subject</label>
-                  <select
-                    value={aiSubject}
-                    onChange={(e) => setAiSubject(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-purple-500"
-                  >
-                    <option value="Physics">Physics</option>
-                    <option value="Chemistry">Chemistry</option>
-                    <option value="Mathematics">Mathematics</option>
-                    <option value="Biology">Biology</option>
-                    <option value="Computer Science">Computer Science</option>
-                    <option value="English">English</option>
-                    <option value="General">General</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1">Target Batch</label>
-                  <select
-                    value={aiClass}
-                    onChange={(e) => setAiClass(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs focus:outline-none focus:border-purple-500"
-                  >
-                    <option value="All Batches">All Batches</option>
-                    <option value="A1">Batch A1</option>
-                    <option value="A2">Batch A2</option>
-                    <option value="B1">Batch B1</option>
-                    <option value="B2">Batch B2</option>
-                    <option value="B3">Batch B3</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1">MCQ Count</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="50"
-                    value={aiNumMcq}
-                    onChange={(e) => setAiNumMcq(parseInt(e.target.value, 10) || 0)}
-                    className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs text-center focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-400 mb-1">Descriptive Count</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="20"
-                    value={aiNumDesc}
-                    onChange={(e) => setAiNumDesc(parseInt(e.target.value, 10) || 0)}
-                    className="w-full px-2.5 py-1.5 bg-slate-950 border border-slate-800 rounded-xl text-white text-xs text-center focus:outline-none focus:border-purple-500"
-                  />
-                </div>
-              </div>
-
-            </div>
-
-            {/* AI Modal Footer */}
-            <div className="p-4 sm:p-6 border-t border-slate-800 flex items-center justify-between gap-3 bg-slate-950/60">
-              <button
-                type="button"
-                onClick={() => setIsAiModalOpen(false)}
-                disabled={isGeneratingAi}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-
-              <button
-                type="button"
-                onClick={handleGenerateWithAI}
-                disabled={isGeneratingAi}
-                className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 text-white rounded-xl text-xs sm:text-sm font-black shadow-lg shadow-purple-600/30 cursor-pointer disabled:opacity-50 transition-all hover:scale-102"
-              >
-                {isGeneratingAi ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Generating with Gemini AI...</span>
-                  </>
-                ) : (
-                  <>
-                    <Wand2 className="w-4 h-4" />
-                    <span>Generate & Open in Editor</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================= */}
-      {/* MODAL 2: EXAM CREATOR / EDITOR MODAL (Detailed & Manual)  */}
+      {/* EXAM CREATOR / EDITOR MODAL (Detailed & Manual)  */}
       {/* ========================================================= */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto">

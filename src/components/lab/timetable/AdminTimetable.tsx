@@ -75,7 +75,7 @@ export default function AdminTimetable({ onBack, initialScreen }: Props) {
     // Sync with Firebase in background immediately
     syncWithDatabase();
     return () => {
-      document.title = "OMR Checker Pro";
+      document.title = 'AIMS';
     };
   }, []);
 
@@ -414,7 +414,7 @@ export default function AdminTimetable({ onBack, initialScreen }: Props) {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top Navbar Header (Replaces default global OMR Checker header) */}
+      {/* Top Navbar Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
