@@ -75,6 +75,7 @@ const GROUPS: { name: string; pages: Page[] }[] = [
       { title: 'Plus Two Physics', about: 'Study day poster', icon: ImageIcon, view: 'plus-two-phy-poster', words: '+2' },
       { title: 'Plus Two Chemistry', about: 'Study day poster', icon: ImageIcon, view: 'plus-two-phy-poster', path: '/study-day-posters/plus2-chem', words: '+2' },
       { title: 'Plus Two Biology', about: 'Study day poster', icon: ImageIcon, view: 'plus-two-phy-poster', path: '/study-day-posters/plus2-bio', words: '+2' },
+      { title: 'Inspire timetable', about: 'Class and night camp cards for Inspire Academy', icon: CalendarDays, view: 'inspire-timetable', words: 'night camp cheekode cheekkode' },
       { title: 'FYUG timetable', about: 'University exam timetable', icon: CalendarDays, view: 'fyug-timetable' },
     ],
   },
