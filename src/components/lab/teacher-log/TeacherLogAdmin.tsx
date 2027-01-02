@@ -49,7 +49,7 @@ interface TeacherLogAdminProps {
   hideBack?: boolean;
 }
 
-const ALL_BATCHES = ['B1', 'B2', 'B3', 'A1', 'A2'];
+const ALL_BATCHES = ['B1', 'B2', 'B3', 'A1', 'A2', 'A3'];
 
 export default function TeacherLogAdmin({ onBack, hideBack = false }: TeacherLogAdminProps) {
   const [logs, setLogs] = useState<TeacherLogRecord[]>([]);

@@ -588,6 +588,7 @@ export default function OnlineExamsAdmin({ onBack, onNavigateToEvaluation }: Onl
                     <option value="All Batches">All Batches</option>
                     <option value="A1">Batch A1</option>
                     <option value="A2">Batch A2</option>
+                    <option value="A3">Batch A3</option>
                     <option value="B1">Batch B1</option>
                     <option value="B2">Batch B2</option>
                     <option value="B3">Batch B3</option>

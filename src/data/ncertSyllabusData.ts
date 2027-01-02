@@ -1850,7 +1850,8 @@ export const NCERT_SYLLABUS_DATA: NCERTSyllabusDatabase = {
     "title": "Plus One (Class 11)",
     "batches": [
       "A1",
-      "A2"
+      "A2",
+      "A3"
     ],
     "subjects": [
       {
@@ -3151,7 +3152,7 @@ export const NCERT_SYLLABUS_DATA: NCERTSyllabusDatabase = {
 
 export const ALL_GRADE_LEVELS = [
   { id: 'plus_two', label: 'Plus Two (Class 12)', batches: ['B1', 'B2', 'B3'] },
-  { id: 'plus_one', label: 'Plus One (Class 11)', batches: ['A1', 'A2'] }
+  { id: 'plus_one', label: 'Plus One (Class 11)', batches: ['A1', 'A2', 'A3'] }
 ];
 
 export const TEACHER_SUBJECT_OPTIONS = [
@@ -3180,7 +3181,7 @@ export const TEACHER_PRESET_NAMES = [
 ];
 
 export function getGradeForBatch(batch: string): 'plus_one' | 'plus_two' {
-  if (['A1', 'A2'].includes(batch)) return 'plus_one';
+  if (['A1', 'A2', 'A3'].includes(batch)) return 'plus_one';
   return 'plus_two';
 }
 

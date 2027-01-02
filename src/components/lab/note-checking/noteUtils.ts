@@ -1,6 +1,6 @@
 import { AttendanceStudent, NOTE_BATCHES } from '../../../services/noteCheckingService';
 
-// The five batches together, chosen like a batch.
+// All batches together, chosen like a batch.
 export const ALL = 'ALL';
 export const batchesOf = (batch: string) => (batch === ALL ? NOTE_BATCHES : [batch]);
 export const batchName = (batch: string) => (batch === ALL ? 'All' : batch);
@@ -10,7 +10,7 @@ export interface PartialGroup {
   students: { student: AttendanceStudent; parts: { subject: string; nums: number[] }[] }[];
 }
 
-export const gradeLabel = (batch: string) => (['A1', 'A2'].includes(batch) ? 'Plus One' : 'Plus Two');
+export const gradeLabel = (batch: string) => (['A1', 'A2', 'A3'].includes(batch) ? 'Plus One' : 'Plus Two');
 
 // Local calendar day (YYYY-MM-DD) of an ISO timestamp.
 export const dayKey = (iso: string) => {

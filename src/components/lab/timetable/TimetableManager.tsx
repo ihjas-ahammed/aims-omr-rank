@@ -39,7 +39,7 @@ interface Props {
   onOpenQuickMode?: () => void;
 }
 
-const STARTER_CLASSES = ['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'B1', 'B2', 'B3'];
+const STARTER_CLASSES = ['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'A3', 'B1', 'B2', 'B3'];
 
 export const TimetableManager: React.FC<Props> = ({
   days,

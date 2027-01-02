@@ -218,7 +218,7 @@ function cleanStr(s: string): string {
 
 function getBaseBatch(fileOrClass: string): string {
   const base = String(fileOrClass || '').replace(/\.csv$/i, '').toUpperCase();
-  for (const b of ['A1', 'A2', 'B1', 'B2', 'B3']) {
+  for (const b of ['A1', 'A2', 'A3', 'B1', 'B2', 'B3']) {
     if (base.startsWith(b)) return b;
   }
   return base;

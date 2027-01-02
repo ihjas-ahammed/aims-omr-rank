@@ -15,7 +15,7 @@ interface Props {
   ) => Promise<void> | void;
 }
 
-const PRESET_CLASSES = ['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'B1', 'B2', 'B3'];
+const PRESET_CLASSES = ['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'A3', 'B1', 'B2', 'B3'];
 
 export const DuplicateClassModal: React.FC<Props> = ({
   isOpen,
@@ -42,7 +42,8 @@ export const DuplicateClassModal: React.FC<Props> = ({
       // Smart suggestion: if A1, suggest A2; if A2, suggest B1; otherwise Append "(Copy)"
       const currentName = sourceClassData.class_name || '';
       if (currentName === 'A1') setTargetClassName('A2');
-      else if (currentName === 'A2') setTargetClassName('B1');
+      else if (currentName === 'A2') setTargetClassName('A3');
+      else if (currentName === 'A3') setTargetClassName('B1');
       else if (currentName === 'PLUS ONE') setTargetClassName('PLUS TWO');
       else setTargetClassName(`${currentName} (Copy)`);
     }

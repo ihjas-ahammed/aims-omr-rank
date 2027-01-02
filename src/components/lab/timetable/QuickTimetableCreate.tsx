@@ -40,7 +40,7 @@ interface Props {
 
 // Preset standard classes
 const STANDARD_CLASSES = [
-  'A1', 'A2', 'B1', 'B2', 'B3', 'B4', 'CS', 'NON-MATHS', 'PLUS ONE', 'PLUS TWO'
+  'A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'B4', 'CS', 'NON-MATHS', 'PLUS ONE', 'PLUS TWO'
 ];
 
 // Preset subjects

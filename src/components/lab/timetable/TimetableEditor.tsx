@@ -19,7 +19,7 @@ interface Props {
   onSave: (savedClassData: any) => Promise<void> | void;
 }
 
-const BATCH_PRESETS = ['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'B1', 'B2', 'B3', 'B1 BOYS', 'B1 GIRLS'];
+const BATCH_PRESETS = ['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'A3', 'B1', 'B2', 'B3', 'B1 BOYS', 'B1 GIRLS'];
 const APT_CHIPS = ['Zoology', 'Botany', 'CS', 'Physics', 'Chemistry', 'Maths'];
 const EXTRA_NOTE_CHIPS = ['Maths Improvement', 'Phy Improvement', 'Chem Improvement', 'Improvement Exam', 'NEET Model Exam', 'Special Test'];
 
@@ -347,7 +347,8 @@ export const TimetableEditor: React.FC<Props> = ({
   const handleOpenDuplicate = () => {
     const current = batchName.trim();
     if (current === 'A1') setDuplicateClassName('A2');
-    else if (current === 'A2') setDuplicateClassName('B1');
+    else if (current === 'A2') setDuplicateClassName('A3');
+    else if (current === 'A3') setDuplicateClassName('B1');
     else if (current === 'PLUS ONE') setDuplicateClassName('PLUS TWO');
     else setDuplicateClassName(`${current} (Copy)`);
     setShowDuplicateModal(true);
@@ -1218,7 +1219,7 @@ export const TimetableEditor: React.FC<Props> = ({
                 autoFocus
               />
               <div className="flex flex-wrap gap-1 mt-1.5">
-                {['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'B1', 'B2', 'B3'].map(p => (
+                {['PLUS ONE', 'PLUS TWO', 'A1', 'A2', 'A3', 'B1', 'B2', 'B3'].map(p => (
                   <button
                     key={p}
                     type="button"

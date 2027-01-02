@@ -477,7 +477,7 @@ export async function exportTeacherLogsToExcel(logs: TeacherLogRecord[]): Promis
     fgColor: { argb: 'FF1E3A8A' } // Dark blue
   };
 
-  const batches = ['B1', 'B2', 'B3', 'A1', 'A2'];
+  const batches = ['B1', 'B2', 'B3', 'A1', 'A2', 'A3'];
   batches.forEach(b => {
     const grade = getGradeForBatch(b);
     const gradeTitle = grade === 'plus_two' ? 'Plus Two (Class 12)' : 'Plus One (Class 11)';

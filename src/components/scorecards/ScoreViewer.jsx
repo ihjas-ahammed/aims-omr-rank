@@ -1737,7 +1737,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             if (info.baseClass) set.add(info.baseClass);
         });
         const list = Array.from(set);
-        const preferredOrder = ['A1', 'A2', 'B1', 'B2', 'B3'];
+        const preferredOrder = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3'];
         list.sort((a, b) => {
             const idxA = preferredOrder.indexOf(a);
             const idxB = preferredOrder.indexOf(b);
@@ -1750,11 +1750,11 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
     }, [files, parseFileInfo]);
 
     const impAvailableClasses = useMemo(() => {
-        return (allClasses || []).filter(c => c !== 'A1' && c !== 'A2');
+        return (allClasses || []).filter(c => c !== 'A1' && c !== 'A2' && c !== 'A3');
     }, [allClasses]);
 
     const handleOpenManageImp = () => {
-        const defaultCls = (selectedClasses.length > 0 && selectedClasses[0] !== 'A1' && selectedClasses[0] !== 'A2')
+        const defaultCls = (selectedClasses.length > 0 && selectedClasses[0] !== 'A1' && selectedClasses[0] !== 'A2' && selectedClasses[0] !== 'A3')
             ? selectedClasses[0]
             : 'All';
         setImpClassFilter(defaultCls);

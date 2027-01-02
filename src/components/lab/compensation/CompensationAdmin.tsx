@@ -390,6 +390,7 @@ export default function CompensationAdmin({ onBack, hideBack = false }: Compensa
             <option value="All">All Batches</option>
             <option value="A1">Batch A1</option>
             <option value="A2">Batch A2</option>
+            <option value="A3">Batch A3</option>
           </select>
           <select
             value={selectedSubject}

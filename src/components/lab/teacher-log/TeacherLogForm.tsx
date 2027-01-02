@@ -444,7 +444,7 @@ export default function TeacherLogForm({ onNavigateAdmin }: TeacherLogFormProps)
               </button>
             </div>
 
-            <div className="grid grid-cols-5 gap-1 sm:gap-2">
+            <div className="grid grid-cols-6 gap-1 sm:gap-2">
               {['B1', 'B2', 'B3'].map(b => (
                 <button
                   key={b}
@@ -460,7 +460,7 @@ export default function TeacherLogForm({ onNavigateAdmin }: TeacherLogFormProps)
                 </button>
               ))}
 
-              {['A1', 'A2'].map(b => (
+              {['A1', 'A2', 'A3'].map(b => (
                 <button
                   key={b}
                   onClick={() => handleBatchSwitch(b)}
@@ -904,8 +904,8 @@ export default function TeacherLogForm({ onNavigateAdmin }: TeacherLogFormProps)
 
                   <div className="p-2.5 bg-indigo-50/50 rounded-2xl border border-indigo-100 space-y-1.5">
                     <span className="text-[10px] font-extrabold text-indigo-700 uppercase block">Plus One (11th)</span>
-                    <div className="grid grid-cols-2 gap-1">
-                      {['A1', 'A2'].map(b => (
+                    <div className="grid grid-cols-3 gap-1">
+                      {['A1', 'A2', 'A3'].map(b => (
                         <button
                           key={b}
                           type="button"

@@ -16,7 +16,7 @@ export interface NoteChapterEntry {
 
 export type NoteProgressMap = Record<string, NoteChapterEntry>;
 
-export const NOTE_BATCHES = ['A1', 'A2', 'B1', 'B2', 'B3'];
+export const NOTE_BATCHES = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3'];
 
 const PROGRESS_ROOT = 'note_checking';
 

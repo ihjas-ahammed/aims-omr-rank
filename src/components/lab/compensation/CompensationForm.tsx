@@ -20,7 +20,7 @@ import confetti from 'canvas-confetti';
 
 export default function CompensationForm() {
   const [name, setName] = useState('');
-  const [studentClass, setStudentClass] = useState<'A1' | 'A2'>('A2');
+  const [studentClass, setStudentClass] = useState<'A1' | 'A2' | 'A3'>('A2');
   const [reason, setReason] = useState('');
   
   // Selected chapter IDs
@@ -241,11 +241,12 @@ export default function CompensationForm() {
                   <select
                     id="student-class-select"
                     value={studentClass}
-                    onChange={e => setStudentClass(e.target.value as 'A1' | 'A2')}
+                    onChange={e => setStudentClass(e.target.value as 'A1' | 'A2' | 'A3')}
                     className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-800 transition-all outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 cursor-pointer"
                   >
                     <option value="A1">Batch A1</option>
                     <option value="A2">Batch A2</option>
+                    <option value="A3">Batch A3</option>
                   </select>
                 </div>
               </div>
