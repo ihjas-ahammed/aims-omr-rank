@@ -116,12 +116,12 @@ export default function RiseUpPractice({ rec, week, metas, save, close }: { rec:
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 lg:pb-10">
-      <header className={`sticky top-0 z-30 ${NAVY} text-white`}>
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto h-14 px-3 flex items-center gap-2">
-          <button type="button" onClick={close} className="w-10 h-10 grid place-items-center rounded-lg hover:bg-white/10" aria-label="Back"><ArrowLeft className="w-5 h-5" /></button>
-          <h1 className="font-bold flex-1 truncate">Week {week} practice</h1>
+          <button type="button" onClick={close} className="w-10 h-10 grid place-items-center rounded-lg hover:bg-slate-100" aria-label="Back"><ArrowLeft className="w-5 h-5" /></button>
+          <h1 className="font-bold text-[#0b4a72] flex-1 truncate">Week {week} practice</h1>
           {list && !shown && <span className="text-sm font-semibold tabular-nums">{clock(sec.current)}</span>}
-          {shown && <button type="button" onClick={restart} className="h-9 px-3 rounded-lg bg-white/15 hover:bg-white/25 text-sm font-semibold inline-flex items-center gap-1.5"><RotateCcw className="w-4 h-4" />Try again</button>}
+          {shown && <button type="button" onClick={restart} className="h-9 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-semibold inline-flex items-center gap-1.5"><RotateCcw className="w-4 h-4" />Try again</button>}
         </div>
       </header>
 

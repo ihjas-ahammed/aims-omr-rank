@@ -55,10 +55,10 @@ function Student({ line, close }: { line: Line; close: () => void }) {
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex justify-end" onClick={close}>
       <div role="dialog" aria-label={rec.name} className="bg-slate-100 w-full max-w-2xl h-full overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div className={`${NAVY} text-white p-4 flex items-center gap-4 sticky top-0 z-10`}>
+        <div className={`bg-white border-b border-slate-200 p-4 flex items-center gap-4 sticky top-0 z-10`}>
           <Ring value={stats.percent} size={56} />
-          <div className="min-w-0 flex-1"><h2 className="font-bold text-lg truncate">{rec.name}</h2><div className="text-sm text-white/85">{rec.id}, {rec.batch}, {STREAM_NAME[rec.stream]}</div></div>
-          <button type="button" onClick={close} className="w-10 h-10 grid place-items-center rounded-lg hover:bg-white/10" aria-label="Close"><X className="w-5 h-5" /></button>
+          <div className="min-w-0 flex-1"><h2 className="font-bold text-lg truncate">{rec.name}</h2><div className="text-sm text-slate-600">{rec.id}, {rec.batch}, {STREAM_NAME[rec.stream]}</div></div>
+          <button type="button" onClick={close} className="w-10 h-10 grid place-items-center rounded-lg hover:bg-slate-100" aria-label="Close"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-3 sm:p-4 space-y-3">
           <section className={`${CARD} overflow-x-auto`}>
@@ -135,18 +135,18 @@ export default function RiseUpAdmin({ onBack, onOctober }: { onBack: () => void;
   const active = shown.filter((l) => l.rec.active?.[today()]).length;
   const copy = async () => { try { await navigator.clipboard.writeText(`${window.location.origin}/form/progress/plusone`); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { window.prompt('Link', `${window.location.origin}/form/progress/plusone`); } };
   const go = (t: typeof tab) => { if (!dirty || window.confirm('Leave without saving?')) { setDirty(false); setTab(t); } };
-  const TOP = 'w-10 h-10 grid place-items-center rounded-lg hover:bg-white/10';
+  const TOP = 'w-10 h-10 grid place-items-center rounded-lg text-slate-700 hover:bg-slate-100';
   const nextExam = publicExams('bio').find((e) => e.d >= today());
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-10">
-      <header className={`${NAVY} text-white sticky top-0 z-30`}>
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
         <div className="max-w-7xl mx-auto px-2 sm:px-4 h-14 flex items-center gap-1">
           <button type="button" onClick={() => { if (!dirty || window.confirm('Leave without saving?')) onBack(); }} className={TOP} aria-label="Back"><ArrowLeft className="w-5 h-5" /></button>
-          <h1 className="font-bold mr-2 hidden sm:block">Rise Up</h1>
-          {(['students', 'practice'] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)} className={`h-14 px-3 text-sm font-semibold border-b-[3px] ${tab === t ? 'border-[#8cc63f]' : 'border-transparent text-white/80'}`}>{t === 'students' ? 'Students' : 'Practice'}</button>)}
+          <h1 className="font-bold text-[#0b4a72] mr-2 hidden sm:block">Rise Up</h1>
+          {(['students', 'practice'] as const).map((t) => <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} onClick={() => go(t)} className={`h-14 px-3 text-sm font-semibold border-b-[3px] ${tab === t ? 'border-[#8cc63f] text-[#0b4a72]' : 'border-transparent text-slate-600'}`}>{t === 'students' ? 'Students' : 'Practice'}</button>)}
           <div className="ml-auto flex">
-            <button type="button" onClick={copy} className={TOP} aria-label="Copy the link for students" title="Copy the link for students">{copied ? <Check className="w-5 h-5 text-[#a8dc5c]" /> : <Link2 className="w-5 h-5" />}</button>
+            <button type="button" onClick={copy} className={TOP} aria-label="Copy the link for students" title="Copy the link for students">{copied ? <Check className="w-5 h-5 text-[#5a9216]" /> : <Link2 className="w-5 h-5" />}</button>
             <button type="button" onClick={() => exportExcel(shown)} disabled={!shown.length} className={`${TOP} disabled:opacity-40`} aria-label="Excel file" title="Excel file"><Download className="w-5 h-5" /></button>
             <button type="button" onClick={() => { if (!dirty || window.confirm('Leave without saving?')) onOctober(); }} className={TOP} aria-label="October 2026" title="October 2026"><History className="w-5 h-5" /></button>
           </div>

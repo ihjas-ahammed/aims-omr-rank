@@ -408,13 +408,13 @@ export default function RiseUpForm() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 md:pb-10">
-      <header className={`${NAVY} text-white`}>
+      <header className="bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-3 pb-4">
           <div className="flex items-center gap-3">
-            <span className="bg-white rounded-lg px-2 py-1 shrink-0"><img src="/aims_plus_logo.png" alt="AIMS PLUS" className="h-6 w-auto" /></span>
-            <span className="font-bold tracking-wide hidden sm:block">RISE UP</span>
+            <img src="/aims_plus_logo.png" alt="AIMS PLUS" className="h-8 w-auto shrink-0" />
+            <span className="font-bold tracking-wide text-[#0b4a72] hidden sm:block">RISE UP</span>
             <div className="relative ml-auto min-w-0">
-              <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} className="h-10 max-w-full pl-3 pr-2 rounded-xl bg-white/10 hover:bg-white/20 inline-flex items-center gap-1.5 font-semibold text-sm"><span className="truncate">{rec.name}</span><ChevronDown className="w-4 h-4 shrink-0" /></button>
+              <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} className="h-10 max-w-full pl-3 pr-2 rounded-xl bg-slate-100 hover:bg-slate-200 inline-flex items-center gap-1.5 font-semibold text-sm"><span className="truncate">{rec.name}</span><ChevronDown className="w-4 h-4 shrink-0" /></button>
               {menu && <>
                 <div className="fixed inset-0 z-40" onClick={() => setMenu(false)} />
                 <div className="absolute right-0 mt-2 w-64 z-50 bg-white text-slate-900 rounded-xl shadow-xl border border-slate-200 py-1">
@@ -429,15 +429,15 @@ export default function RiseUpForm() {
           <div className="mt-3 flex items-center gap-4">
             <Ring value={s.percent} />
             <div className="grid grid-cols-3 gap-3 flex-1 max-w-md">
-              <div><div className="text-xl font-bold tabular-nums leading-tight">{s.done}<span className="text-sm font-semibold text-white/75">/{s.chapters}</span></div><div className="text-xs text-white/85">Chapters</div></div>
-              <div><div className="text-xl font-bold tabular-nums leading-tight">{s.recalls}<span className="text-sm font-semibold text-white/75">/{s.recallsDue}</span></div><div className="text-xs text-white/85">Recalls</div></div>
-              <div><div className="text-xl font-bold tabular-nums leading-tight inline-flex items-center gap-1"><Flame className="w-4 h-4 text-[#a8dc5c]" />{s.streak}</div><div className="text-xs text-white/85">Day streak</div></div>
+              <div><div className="text-xl font-bold tabular-nums leading-tight">{s.done}<span className="text-sm font-semibold text-slate-500">/{s.chapters}</span></div><div className="text-xs text-slate-600">Chapters</div></div>
+              <div><div className="text-xl font-bold tabular-nums leading-tight">{s.recalls}<span className="text-sm font-semibold text-slate-500">/{s.recallsDue}</span></div><div className="text-xs text-slate-600">Recalls</div></div>
+              <div><div className="text-xl font-bold tabular-nums leading-tight inline-flex items-center gap-1"><Flame className="w-4 h-4 text-[#5a9216]" />{s.streak}</div><div className="text-xs text-slate-600">Day streak</div></div>
             </div>
           </div>
         </div>
-        <nav className="hidden md:block border-t border-white/15">
+        <nav className="hidden md:block border-t border-slate-200">
           <div className="max-w-6xl mx-auto px-4 flex gap-1">
-            {TABS.map(({ id: t, name, icon: Icon }) => <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)} className={`h-12 px-4 inline-flex items-center gap-2 text-sm font-semibold border-b-[3px] ${tab === t ? 'border-[#8cc63f] text-white' : 'border-transparent text-white/80 hover:text-white'}`}><Icon className="w-4 h-4" />{name}</button>)}
+            {TABS.map(({ id: t, name, icon: Icon }) => <button key={t} type="button" aria-current={tab === t ? 'page' : undefined} onClick={() => setTab(t)} className={`h-12 px-4 inline-flex items-center gap-2 text-sm font-semibold border-b-[3px] ${tab === t ? 'border-[#8cc63f] text-[#0b4a72]' : 'border-transparent text-slate-600 hover:text-[#0b4a72]'}`}><Icon className="w-4 h-4" />{name}</button>)}
           </div>
         </nav>
       </header>

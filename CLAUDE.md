@@ -72,7 +72,7 @@ The booklet "Rise Up, Final Touch Up" (4 January to 30 March 2027, Biology and C
 - **Plan:** `src/data/riseUpPlan.ts`, made from the two PDFs, one day per line; types and all sums are in `src/data/riseUp.ts`. A chapter in two parts is done when both are (`PHY_3_1`, `PHY_3_2`). The recall boxes of the plan and the boxes 1, 2, 3 of a chapter are the same ticks (`recallSlot`).
 - **Data:** Realtime Database `plusone_riseup/students/{admission number}`. Sign in with admission number and phone number; name and batch come from `attendance/users`. Every tick is a small change of one path (`change` in `riseUpService.ts`), kept in localStorage until it is sent, so two devices do not overwrite each other. Never write a whole record.
 - **Weekly practice (OMR):** 30 questions for each week and subject, three of every chapter or part of that week (`riseUpQuestions.ts`, English has none). They open on the Saturday of the week. The admin changes questions, key, pictures, opening day and marks in the Practice tab, or pastes new ones (`parseQuestions`); a changed set is saved in `plusone_riseup/sets` with its version in `plusone_riseup/meta`, and then replaces the built-in one. Students are marked again when the key changes. The score is the first attempt; the latest one is kept beside it (`last`). An attempt belongs to a set by the ids of its questions: new questions need new ids.
-- The admin page has the password of Note Checking. No help texts on these pages.
+- The admin page has the password of Note Checking. No help texts on these pages. The headers are white, like the background of the logo.
 
 ## Note Checking (`src/components/lab/note-checking/`, `/note-checking`, password gate)
 
