@@ -122,6 +122,8 @@ function getExamReportOutputFileName(reportData) {
     return `${cleanBatch} - ${cleanSubject}${cleanDate ? ' (' + cleanDate + ')' : ''} - Exam Report`;
 }
 
+const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
 function buildExamReportPrintHTML(reportData, students) {
     const isImp = reportData.examInfo?.isImprovement;
     const isCum = reportData.examInfo?.isCumulative;
@@ -137,71 +139,42 @@ function buildExamReportPrintHTML(reportData, students) {
         <div class="absent-section">
             <div class="absent-title">Absent / Not Evaluated <span class="absent-count">${absentStudents.length}</span></div>
             <ol class="absent-list">
-                ${absentStudents.map(st => `<li><span class="absent-name" title="${st.name}">${st.name}</span>${st.baseClass ? `<span class="absent-meta">${st.baseClass}${st.category && st.category !== 'MAIN' ? ' · ' + st.category : ''}</span>` : ''}</li>`).join('')}
+                ${absentStudents.map((st, i) => `<li>${i + 1}. <span class="absent-name" title="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>${st.baseClass ? `<span class="absent-meta">${st.baseClass}${st.category && st.category !== 'MAIN' ? ' · ' + st.category : ''}</span>` : ''}</li>`).join('')}
             </ol>
         </div>`;
 
-    const cardsHtml = scoredStudents.map((st, idx) => {
-        const isMedal = st.rank <= 3;
-        const rankBg = st.rank === 1 ? 'linear-gradient(135deg, #f59e0b, #d97706)' 
-                     : st.rank === 2 ? 'linear-gradient(135deg, #94a3b8, #64748b)' 
-                     : st.rank === 3 ? 'linear-gradient(135deg, #d97706, #b45309)' 
-                     : '#f1f5f9';
-        const rankColor = isMedal ? '#ffffff' : '#334155';
-        const rankShadow = isMedal ? 'box-shadow: 0 1px 3px rgba(0,0,0,0.18);' : '';
-
-        const tierColor = st.tier === 'top' ? '#059669' : st.tier === 'average' ? '#d97706' : st.tier === 'retest' ? '#dc2626' : '#94a3b8';
-        const tierBg = st.tier === 'top' ? '#ecfdf5' : st.tier === 'average' ? '#fffbeb' : st.tier === 'retest' ? '#fef2f2' : '#f1f5f9';
-        const tierBorder = st.tier === 'top' ? '#a7f3d0' : st.tier === 'average' ? '#fde68a' : st.tier === 'retest' ? '#fecaca' : '#cbd5e1';
-        const tierLabel = st.tier === 'top' ? 'Top Performer' : st.tier === 'average' ? 'Average' : st.tier === 'retest' ? 'Needs Retest' : 'Absent';
-
-        const pctVal = st.pct !== null ? st.pct.toFixed(1) + '%' : '—';
-        const progressWidth = st.pct !== null ? Math.min(100, Math.max(0, st.pct)) : 0;
-        const cardSubject = getFullSubjectName(st.studentSubjects || '');
-
-        const subjsInfo = st.isImprovement 
-            ? `<div class="subjs-desc"><strong>Improvement:</strong> ${cardSubject || 'Physics & Mathematics'}</div>`
-            : `<div class="subjs-desc"><span class="subj-name">${cardSubject}</span> <span class="subj-max">Max: ${st.studentMax}</span></div>`;
-
+    const batches = new Set(students.map((st) => st.baseClass)).size;
+    const shade = (pct) => (pct >= 80 ? 'good' : pct >= 53 ? 'mid' : 'low');
+    const cardsHtml = scoredStudents.map((st) => {
+        // Each subject with its marks and the numbers of the questions that lost marks (filled: no mark at all)
+        const lines = st.subjects ? st.subjects.map((s) => `
+            <div class="subj"><span>${escapeHtml(s.name)}</span><b>${round(s.got)}/${round(s.most)}</b><div>${s.questions.filter((q) => q.mark < q.most).map((q) => `<i${q.mark > 0 ? ' class="part"' : ''}>${q.no}</i>`).join('')}</div></div>`).join('')
+            : `<div class="subj-names">${escapeHtml(getFullSubjectName(st.studentSubjects || ''))}</div>`;
         return `
-            <div class="student-card">
-                <div class="card-header">
-                    <div class="rank-badge" style="background:${rankBg}; color:${rankColor}; ${rankShadow}">${st.rank}</div>
-                    <div class="name-box">
-                        <div class="student-name" title="${st.name}">${st.name}</div>
-                        <div class="student-meta">${st.baseClass}${st.category && st.category !== 'MAIN' ? ' · ' + st.category : ''} ${st.phone ? '· ' + st.phone : ''}</div>
-                    </div>
+            <div class="student-card ${st.tier}">
+                <div class="name-row">
+                    <span class="rank-badge r${st.rank}">${st.rank}</span>
+                    <span class="student-name" style="font-size:${Math.min(10.5, Math.max(7, 150 / st.name.length)).toFixed(1)}px" title="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>
                 </div>
-
-                <div class="card-details">
-                    ${subjsInfo}
+                <div class="meta-row">
+                    <span class="student-meta">${[batches > 1 && st.baseClass, !['MAIN', 'NONCS'].includes(st.category) && st.category, String(st.phone || '').split(',')[0]].filter(Boolean).map(escapeHtml).join(' · ')}</span>
+                    <span class="score">${round(st.scoreNum)}<small>/${st.studentMax}</small><em>${Math.round(st.pct)}%</em></span>
                 </div>
-
-                <div class="score-row">
-                    <div class="score-left">
-                        <div class="score-lbl">EXAM SCORE</div>
-                        <div class="score-num" style="color: ${st.hasScore ? '#0f172a' : '#94a3b8'}">
-                            ${st.hasScore ? `${st.scoreNum} <span class="max-txt">/ ${st.studentMax}</span>` : 'ABSENT'}
-                        </div>
-                    </div>
-                    <div class="score-right">
-                        <div class="pct-num" style="color:${tierColor};">${pctVal}</div>
-                    </div>
-                </div>
-
-                <div class="progress-bar-bg">
-                    <div class="progress-bar-fill" style="width:${progressWidth}%; background:${tierColor};"></div>
-                </div>
-
-                <div class="card-footer">
-                    <span class="tier-pill" style="background:${tierBg}; color:${tierColor}; border:1px solid ${tierBorder};">
-                        ${tierLabel}
-                    </span>
-                    <span class="roll-num">#${st.rowIndex + 1}</span>
-                </div>
-            </div>
-        `;
+                ${lines}
+            </div>`;
     }).join('');
+
+    // Each subject in the whole class: the average, how much of each question was right, and the hardest question
+    const analysis = reportData.analysis || [];
+    const analysisHtml = !analysis.length ? '' : `
+    <div class="subjects-grid" style="grid-template-columns: repeat(${Math.min(analysis.length, 5)}, minmax(0, 1fr));">
+        ${analysis.map((s) => { const pct = s.got / s.most * 100; return `
+        <div class="subject-tile">
+            <div class="st-top"><b>${escapeHtml(s.name)}</b><b class="${shade(pct)}">${Math.round(pct)}%</b></div>
+            <div class="st-questions">${s.questions.map((q) => { const p = Math.round(q.got / q.most * 100); return `<span class="${shade(p)}${p < 80 && q === s.hardest ? ' hard' : ''}"><b>${q.label}</b>${p}%</span>`; }).join('')}</div>
+            ${s.hardest ? `<div class="st-hard"><b>${s.hardest.label}</b> ${s.hardest.about ? escapeHtml(s.hardest.about) : `${s.hardest.lost} of ${s.hardest.tried} lost marks`}</div>` : ''}
+        </div>`; }).join('')}
+    </div>`;
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -302,21 +275,11 @@ function buildExamReportPrintHTML(reportData, students) {
         }
 
         /* Report Header */
-        .report-header {
-            border-bottom: 2px solid #0f172a;
-            padding-bottom: 10px;
-            margin-bottom: 10px;
-        }
         .header-top-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 8px;
-        }
-        .brand-left {
-            display: flex;
-            align-items: center;
-            gap: 8px;
+            margin-bottom: 6px;
         }
         .aims-logo-badge {
             font-size: 13px;
@@ -328,11 +291,6 @@ function buildExamReportPrintHTML(reportData, students) {
             padding: 2px 7px;
             border-radius: 5px;
             line-height: 1.2;
-        }
-        .brand-subtitle {
-            font-size: 10px;
-            color: #64748b;
-            font-weight: 600;
         }
         .header-top-meta {
             display: flex;
@@ -347,69 +305,38 @@ function buildExamReportPrintHTML(reportData, students) {
             padding: 2.5px 7px;
             border-radius: 5px;
         }
-        .pill-daily {
-            background: #f1f5f9;
-            color: #334155;
-            border: 1px solid #cbd5e1;
-        }
-        .pill-imp {
-            background: #eef2ff;
-            color: #4338ca;
-            border: 1px solid #c7d2fe;
-        }
-        .pill-cum {
-            background: #fef3c7;
-            color: #b45309;
-            border: 1px solid #fde68a;
-        }
+        .pill-daily { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+        .pill-imp { background: #eef2ff; color: #4338ca; border: 1px solid #c7d2fe; }
+        .pill-cum { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
         .report-date-pill {
             font-size: 10px;
             color: #64748b;
             font-weight: 600;
         }
 
-        /* Hero Header Box with Large Batch & Exam Subject */
+        /* Batch and subjects */
         .hero-header-box {
-            display: flex;
-            justify-content: space-between;
-            align-items: stretch;
             background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
             border: 1.5px solid #cbd5e1;
             border-radius: 10px;
-            padding: 10px 14px;
-            gap: 16px;
-        }
-        .hero-left-content {
-            flex: 1;
-            min-width: 0;
+            padding: 7px 12px;
+            margin-bottom: 6px;
         }
         .batch-headline {
             display: flex;
-            align-items: center;
-            gap: 8px;
-            margin-bottom: 2px;
-        }
-        .batch-kicker-badge {
-            font-size: 10.5px;
-            font-weight: 900;
-            letter-spacing: 0.8px;
-            color: #ffffff;
-            background: #4f46e5;
-            padding: 2px 7px;
-            border-radius: 4px;
+            align-items: baseline;
+            gap: 10px;
+            margin-bottom: 4px;
         }
         .batch-name-display {
-            font-size: 26px;
+            font-size: 24px;
             font-weight: 900;
-            color: #0f172a;
+            color: #4f46e5;
             letter-spacing: -0.5px;
             line-height: 1.1;
         }
-        .subject-headline {
-            margin: 2px 0 6px 0;
-        }
         .subject-title-large {
-            font-size: 22px;
+            font-size: 19px;
             font-weight: 900;
             color: #1e1b4b;
             letter-spacing: -0.4px;
@@ -441,53 +368,20 @@ function buildExamReportPrintHTML(reportData, students) {
             color: #0f172a;
             font-weight: 800;
         }
-        .hero-right-stats {
-            display: flex;
-            gap: 8px;
-            align-items: center;
-            flex-shrink: 0;
-        }
-        .hero-stat-card {
-            background: #ffffff;
-            border: 1px solid #cbd5e1;
-            border-radius: 8px;
-            padding: 6px 12px;
-            text-align: center;
-            min-width: 90px;
-        }
-        .h-stat-lbl {
-            font-size: 8.5px;
-            font-weight: 800;
-            color: #64748b;
-            text-transform: uppercase;
-            letter-spacing: 0.3px;
-        }
-        .h-stat-val {
-            font-size: 19px;
-            font-weight: 900;
-            color: #059669;
-            font-family: 'JetBrains Mono', monospace;
-            line-height: 1.1;
-            margin: 2px 0;
-        }
-        .h-stat-sub {
-            font-size: 8.5px;
-            color: #64748b;
-            font-weight: 600;
-        }
 
         /* 4 Top Overview Tiles */
         .overview-grid {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
-            gap: 8px;
-            margin-bottom: 12px;
+            gap: 6px;
+            margin-bottom: 6px;
         }
         .overview-tile {
             background: #f8fafc;
             border: 1px solid #e2e8f0;
             border-radius: 8px;
-            padding: 7px 10px;
+            padding: 4px 9px;
+            min-width: 0;
         }
         .tile-lbl {
             font-size: 9px;
@@ -497,37 +391,99 @@ function buildExamReportPrintHTML(reportData, students) {
             letter-spacing: 0.3px;
         }
         .tile-val {
-            font-size: 14.5px;
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 6px;
+            font-size: 12.5px;
             font-weight: 900;
+            line-height: 1.3;
+        }
+        .tile-val b {
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .tile-val span { flex-shrink: 0; font-size: 9.5px; font-weight: 700; color: #64748b; }
+        .tile-results { font-size: 11.5px; }
+        .tile-results b { overflow: visible; }
+
+        /* Subjects of the class */
+        .good { color: #047857; }
+        .mid { color: #b45309; }
+        .low { color: #dc2626; }
+        .subjects-grid {
+            display: grid;
+            gap: 6px;
+            margin-bottom: 6px;
+        }
+        .subject-tile {
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 5px 9px;
+            min-width: 0;
+        }
+        .st-top {
+            display: flex;
+            justify-content: space-between;
+            font-size: 12.5px;
+            font-weight: 900;
+            line-height: 1.2;
+        }
+        .st-questions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 3px;
+            margin: 3px 0;
+        }
+        .st-questions span {
+            font-size: 8.5px;
+            font-weight: 700;
+            line-height: 1.3;
+            padding: 1px 4px;
+            border: 1px solid currentColor;
+            border-radius: 4px;
+            white-space: nowrap;
+        }
+        .st-questions b {
             color: #0f172a;
-            margin-top: 2px;
+            font-weight: 900;
+            margin-right: 3px;
         }
-        .tile-sub {
-            font-size: 9.5px;
-            color: #64748b;
-            margin-top: 1px;
+        .st-hard {
+            font-size: 8.5px;
+            font-weight: 600;
+            color: #475569;
+            line-height: 1.3;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
+        .st-questions .hard { background: #dc2626; border-color: #dc2626; color: #ffffff; }
+        .st-questions .hard b { color: #ffffff; }
+        .st-hard b { color: #dc2626; font-weight: 900; margin-right: 2px; }
 
         /* Student Score Cards Grid */
         .cards-grid {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 6px;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 5px;
         }
         .absent-section {
-            margin-top: 10px;
+            margin-top: 8px;
             break-inside: avoid;
             page-break-inside: avoid;
         }
         .absent-title {
-            font-size: 11px;
+            font-size: 10px;
             font-weight: 800;
             color: #475569;
             text-transform: uppercase;
             letter-spacing: 0.5px;
             border-bottom: 1px solid #cbd5e1;
             padding-bottom: 3px;
-            margin-bottom: 5px;
+            margin-bottom: 3px;
         }
         .absent-count {
             background: #f1f5f9;
@@ -537,18 +493,17 @@ function buildExamReportPrintHTML(reportData, students) {
             margin-left: 4px;
         }
         .absent-list {
-            list-style: decimal inside;
+            list-style: none;
             margin: 0;
             padding: 0;
-            column-count: 4;
+            column-count: 5;
             column-gap: 14px;
-            font-size: 10.5px;
+            font-size: 9px;
             color: #334155;
         }
         .absent-list li {
             break-inside: avoid;
-            padding: 2px 0;
-            border-bottom: 1px dotted #e2e8f0;
+            padding: 1px 0;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -556,149 +511,118 @@ function buildExamReportPrintHTML(reportData, students) {
         }
         .absent-meta {
             color: #94a3b8;
-            font-size: 9px;
+            font-size: 7.5px;
             margin-left: 4px;
         }
         .student-card {
             border: 1px solid #cbd5e1;
-            border-radius: 7px;
-            padding: 7px 8px;
+            border-left: 3px solid #94a3b8;
+            border-radius: 6px;
+            padding: 3px 5px 3px;
             background: #ffffff;
+            min-width: 0;
             break-inside: avoid;
             page-break-inside: avoid;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
         }
-        .card-header {
+        .student-card.top { border-left-color: #059669; }
+        .student-card.average { border-left-color: #d97706; }
+        .student-card.retest { border-left-color: #dc2626; }
+        .name-row {
             display: flex;
             align-items: center;
-            gap: 6px;
-            margin-bottom: 4px;
+            gap: 4px;
         }
         .rank-badge {
-            width: 22px;
-            height: 22px;
-            border-radius: 6px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 10.5px;
+            min-width: 16px;
+            height: 13px;
+            padding: 0 2px;
+            border-radius: 3px;
+            font-size: 8.5px;
             font-weight: 900;
+            line-height: 13px;
+            text-align: center;
             flex-shrink: 0;
+            background: #e2e8f0;
+            color: #334155;
         }
-        .name-box {
-            min-width: 0;
-            flex: 1;
-        }
+        .rank-badge.r1 { background: #d97706; color: #ffffff; }
+        .rank-badge.r2 { background: #64748b; color: #ffffff; }
+        .rank-badge.r3 { background: #b45309; color: #ffffff; }
         .student-name {
-            font-size: 11px;
+            min-width: 0;
             font-weight: 800;
-            color: #0f172a;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 1.2;
+            line-height: 14px;
+        }
+        .meta-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 4px;
         }
         .student-meta {
-            font-size: 8.5px;
-            color: #64748b;
-            font-weight: 600;
-            line-height: 1.2;
-        }
-        .card-details {
-            background: #f8fafc;
-            border-radius: 4px;
-            padding: 3px 5px;
-            margin-bottom: 4px;
-            border: 1px solid #f1f5f9;
-        }
-        .subjs-desc {
-            font-size: 8.5px;
-            color: #4338ca;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            display: flex;
-            justify-content: space-between;
-        }
-        .subj-name {
-            font-weight: 700;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-        .subj-max {
-            color: #64748b;
-            font-weight: 700;
-            margin-left: 4px;
-            flex-shrink: 0;
-        }
-        .score-row {
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-end;
-            margin-bottom: 3px;
-        }
-        .score-lbl {
-            font-size: 7.5px;
-            font-weight: 700;
-            color: #64748b;
-            text-transform: uppercase;
-        }
-        .score-num {
-            font-size: 13px;
-            font-weight: 900;
-            font-family: 'JetBrains Mono', monospace;
-            line-height: 1.1;
-        }
-        .max-txt {
-            font-size: 8.5px;
-            color: #64748b;
-            font-weight: 600;
-        }
-        .pct-num {
-            font-size: 13.5px;
-            font-weight: 900;
-            font-family: 'JetBrains Mono', monospace;
-            line-height: 1.1;
-        }
-        .progress-bar-bg {
-            width: 100%;
-            height: 3.5px;
-            background: #e2e8f0;
-            border-radius: 2px;
-            overflow: hidden;
-            margin-bottom: 4px;
-        }
-        .progress-bar-fill {
-            height: 100%;
-            border-radius: 2px;
-        }
-        .card-footer {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding-top: 3px;
-            border-top: 1px dashed #e2e8f0;
-        }
-        .tier-pill {
-            font-size: 7.5px;
-            font-weight: 800;
-            padding: 1.5px 4.5px;
-            border-radius: 3px;
-            text-transform: uppercase;
-        }
-        .roll-num {
             font-size: 8px;
-            color: #94a3b8;
-            font-family: 'JetBrains Mono', monospace;
+            color: #64748b;
+            font-weight: 600;
+            line-height: 1.3;
+            min-width: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .score {
+            flex-shrink: 0;
+            font-size: 11.5px;
+            font-weight: 900;
+            line-height: 15px;
+        }
+        .score small { font-size: 8px; color: #64748b; font-weight: 700; }
+        .score em { font-style: normal; font-size: 10px; margin-left: 4px; }
+        .top .score em { color: #047857; }
+        .average .score em { color: #b45309; }
+        .retest .score em { background: #dc2626; color: #ffffff; border-radius: 3px; padding: 0 3px; }
+        .subj {
+            display: grid;
+            grid-template-columns: 46px 28px minmax(0, 1fr);
+            align-items: center;
+            border-top: 1px solid #f1f5f9;
+            font-size: 8.5px;
+            line-height: 1.2;
+            padding: 1.5px 0;
+        }
+        .subj span { font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; }
+        .subj > b { font-weight: 900; }
+        .subj div { display: flex; flex-wrap: wrap; gap: 2px; min-height: 11px; }
+        .subj i, .key i {
+            font-style: normal;
+            font-size: 8px;
+            font-weight: 800;
+            line-height: 9px;
+            min-width: 11px;
+            padding: 0 2px;
+            text-align: center;
+            border: 1px solid #dc2626;
+            border-radius: 3px;
+            background: #dc2626;
+            color: #ffffff;
+        }
+        .subj i.part, .key i.part { background: #ffffff; color: #b91c1c; }
+        .key { display: inline-flex; align-items: center; gap: 4px; font-size: 9.5px; font-weight: 600; color: #64748b; margin-left: auto; white-space: nowrap; }
+        .subj-names {
+            border-top: 1px solid #f1f5f9;
+            padding-top: 2px;
+            font-size: 8.5px;
+            font-weight: 600;
+            color: #475569;
         }
 
         /* Report Signature Footer */
         .report-footer {
-            margin-top: 16px;
-            padding-top: 10px;
+            margin-top: 10px;
+            padding-top: 8px;
+            white-space: nowrap;
             border-top: 1px solid #cbd5e1;
             display: flex;
             justify-content: space-between;
@@ -727,61 +651,39 @@ function buildExamReportPrintHTML(reportData, students) {
         </div>
     </div>
 
-    <div class="report-header">
-        <div class="header-top-row">
-            <div class="brand-left">
-                <span class="aims-logo-badge">AIMS PLUS</span>
-                <span class="brand-subtitle">Smart Campus Core · Academic Evaluation System</span>
-            </div>
-            <div class="header-top-meta">
-                <span class="exam-type-pill ${isImp ? 'pill-imp' : (isCum ? 'pill-cum' : 'pill-daily')}">
-                    ${titleType}
-                </span>
-                <span class="report-date-pill">Report Date: ${new Date().toLocaleDateString('en-GB')}</span>
-            </div>
+    <div class="header-top-row">
+        <span class="aims-logo-badge">AIMS PLUS</span>
+        <div class="header-top-meta">
+            <span class="exam-type-pill ${isImp ? 'pill-imp' : (isCum ? 'pill-cum' : 'pill-daily')}">
+                ${titleType}
+            </span>
+            <span class="report-date-pill">Report Date: ${new Date().toLocaleDateString('en-GB')}</span>
         </div>
+    </div>
 
-        <div class="hero-header-box">
-            <div class="hero-left-content">
-                <div class="batch-headline">
-                    <span class="batch-kicker-badge">BATCH</span>
-                    <span class="batch-name-display">${batchName}</span>
-                </div>
-                <div class="subject-headline">
-                    <h1 class="subject-title-large">${fullSubjectName}</h1>
-                </div>
-                <div class="header-details-strip">
-                    <div class="detail-badge">
-                        <span class="badge-label">Exam Date:</span>
-                        <span class="badge-value">${reportData.examInfo?.date || '—'}</span>
-                    </div>
-                    ${reportData.examInfo?.allSubjectsStr && reportData.examInfo?.allSubjectsStr !== fullSubjectName ? `
-                    <div class="detail-badge">
-                        <span class="badge-label">Subject Code${reportData.examInfo.allSubjectsStr.includes('/') ? 's' : ''}:</span>
-                        <span class="badge-value">${reportData.examInfo.allSubjectsStr}</span>
-                    </div>` : ''}
-                    <div class="detail-badge">
-                        <span class="badge-label">Max Score:</span>
-                        <span class="badge-value">${reportData.examInfo?.maxScoreDisplay || reportData.examInfo?.maxScore || '—'} Marks</span>
-                    </div>
-                    <div class="detail-badge">
-                        <span class="badge-label">Evaluated:</span>
-                        <span class="badge-value">${reportData.scoredCount} / ${reportData.totalStudents} Candidates</span>
-                    </div>
-                </div>
+    <div class="hero-header-box">
+        <div class="batch-headline">
+            <span class="batch-name-display">${batchName}</span>
+            <h1 class="subject-title-large">${fullSubjectName}</h1>
+            ${analysis.length ? '<span class="key"><i>1</i> no mark <i class="part">1</i> part</span>' : ''}
+        </div>
+        <div class="header-details-strip">
+            <div class="detail-badge">
+                <span class="badge-label">Exam Date:</span>
+                <span class="badge-value">${reportData.examInfo?.date || '—'}</span>
             </div>
-
-            <div class="hero-right-stats">
-                <div class="hero-stat-card">
-                    <div class="h-stat-lbl">Class Average</div>
-                    <div class="h-stat-val">${reportData.classAvgPct.toFixed(1)}%</div>
-                    <div class="h-stat-sub">Score: ${reportData.classAvgScore.toFixed(1)} / ${reportData.examInfo?.maxScore}</div>
-                </div>
-                <div class="hero-stat-card">
-                    <div class="h-stat-lbl">Evaluated</div>
-                    <div class="h-stat-val" style="color:#4f46e5;">${reportData.scoredCount}</div>
-                    <div class="h-stat-sub">${reportData.absentCount > 0 ? reportData.absentCount + ' Absent' : 'All Present'}</div>
-                </div>
+            ${reportData.examInfo?.allSubjectsStr && reportData.examInfo?.allSubjectsStr !== fullSubjectName ? `
+            <div class="detail-badge">
+                <span class="badge-label">Subject Code${reportData.examInfo.allSubjectsStr.includes('/') ? 's' : ''}:</span>
+                <span class="badge-value">${reportData.examInfo.allSubjectsStr}</span>
+            </div>` : ''}
+            <div class="detail-badge">
+                <span class="badge-label">Max Score:</span>
+                <span class="badge-value">${reportData.examInfo?.maxScoreDisplay || reportData.examInfo?.maxScore || '—'} Marks</span>
+            </div>
+            <div class="detail-badge">
+                <span class="badge-label">Evaluated:</span>
+                <span class="badge-value">${reportData.scoredCount} / ${reportData.totalStudents} Candidates</span>
             </div>
         </div>
     </div>
@@ -789,34 +691,20 @@ function buildExamReportPrintHTML(reportData, students) {
     <div class="overview-grid">
         <div class="overview-tile">
             <div class="tile-lbl">Class Average</div>
-            <div class="tile-val" style="color:#059669;">${reportData.classAvgPct.toFixed(1)}%</div>
-            <div class="tile-sub">Avg Score: ${reportData.classAvgScore.toFixed(1)} / ${reportData.examInfo?.maxScore}</div>
+            <div class="tile-val"><b class="${shade(reportData.classAvgPct)}">${reportData.classAvgPct.toFixed(1)}%</b><span>${reportData.classAvgScore.toFixed(1)} / ${reportData.examInfo?.maxScore}</span></div>
         </div>
+        ${[['Highest', reportData.highestStudent, '#0f172a'], ['Lowest', reportData.lowestStudent, '#dc2626']].map(([label, st, color]) => `
         <div class="overview-tile">
-            <div class="tile-lbl">Top Candidate</div>
-            <div class="tile-val" style="color:#0f172a; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                ${reportData.highestStudent ? reportData.highestStudent.name : '—'}
-            </div>
-            <div class="tile-sub">${reportData.highestStudent ? reportData.highestStudent.pct.toFixed(1) + '% (' + reportData.highestStudent.scoreNum + ' Marks)' : '—'}</div>
-        </div>
+            <div class="tile-lbl">${label}</div>
+            <div class="tile-val"><b style="color:${color};font-size:${Math.min(12.5, 190 / (st ? st.name.length : 1)).toFixed(1)}px">${st ? escapeHtml(st.name) : '—'}</b><span>${st ? `${round(st.scoreNum)} / ${st.studentMax}` : ''}</span></div>
+        </div>`).join('')}
         <div class="overview-tile">
-            <div class="tile-lbl">Lowest Candidate</div>
-            <div class="tile-val" style="color:#dc2626; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-                ${reportData.lowestStudent ? reportData.lowestStudent.name : '—'}
-            </div>
-            <div class="tile-sub">${reportData.lowestStudent ? reportData.lowestStudent.pct.toFixed(1) + '% (' + reportData.lowestStudent.scoreNum + ' Marks)' : '—'}</div>
-        </div>
-        <div class="overview-tile">
-            <div class="tile-lbl">Result Distribution</div>
-            <div class="tile-val" style="font-size:11.5px; font-weight:700;">
-                <span style="color:#059669;">Top: ${reportData.above80Count}</span> · 
-                <span style="color:#d97706;">Avg: ${reportData.averageCount}</span> · 
-                <span style="color:#dc2626;">Retest: ${reportData.retestCount}</span>
-            </div>
-            <div class="tile-sub">${reportData.absentCount > 0 ? reportData.absentCount + ' Absent / Blank' : 'All Evaluated'}</div>
+            <div class="tile-lbl">Results</div>
+            <div class="tile-val tile-results"><b style="color:#059669;">Top ${reportData.above80Count}</b><b style="color:#d97706;">Avg ${reportData.averageCount}</b><b style="color:#dc2626;">Retest ${reportData.retestCount}</b></div>
         </div>
     </div>
 
+    ${analysisHtml}
     <div class="cards-grid">
         ${cardsHtml}
     </div>
@@ -824,8 +712,8 @@ function buildExamReportPrintHTML(reportData, students) {
 
     <div class="report-footer">
         <span>AIMS Smart Campus Academic Performance System</span>
-        <span>Class Teacher / Subject Head: _________________________</span>
-        <span>Principal / Academic Director: _________________________</span>
+        <span>Class Teacher / Subject Head: __________________</span>
+        <span>Principal / Academic Director: __________________</span>
     </div>
 
     <script>
@@ -1181,6 +1069,89 @@ function reportData(currentDay, selectedFiles, filesData) {
     };
 }
 
+// ---------- the marks of each question ----------
+
+const questionMax = (q) => { const m = Number(q.marks ?? q.max_marks ?? q.score); return m > 0 ? m : 1; };
+const round = (n) => String(Math.round(n * 10) / 10);
+
+// The questions of set A, B, ... Same rule as parseSets in ScoreEntryCore.jsx.
+function questionsOfSet(key, letter) {
+    const sets = Object.entries(key.sets || {}).filter(([, v]) => v && Array.isArray(v.questions) && v.questions.length);
+    for (const [i, [label, v]] of sets.entries()) {
+        const m = label.match(/\b([A-Z])\b$/i) || label.match(/set\s*([A-Z0-9]+)/i);
+        if ((m ? m[1] : String.fromCharCode(65 + i)).toUpperCase() === letter) return v.questions;
+    }
+    return !sets.length && letter === 'A' && Array.isArray(key.questions) ? key.questions : [];
+}
+
+// The text of a question without formulas; empty when it is mostly a formula.
+function plainText(text) {
+    const s = String(text || '').replace(/<svg[\s\S]*?<\/svg>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\*\*/g, '')
+        .replace(/\\(?:mathrm|text|mathbf|vec|hat)\{([^{}]*)\}/g, '$1').replace(/\$([^$\\{}^]{1,24})\$/g, '$1').replace(/_(?=\d\b)/g, '').replace(/_{2,}/g, '…').replace(/\s+/g, ' ').trim();
+    return /[\\${}^]/.test(s) ? '' : s;
+}
+
+// Adds to each student `subjects`: [{ name, got, most, questions: [{ no, mark, most }] }], and to the report `analysis`:
+// [{ name, got, most, questions: [{ label, got, most, tried, lost, about }], hardest }]. `source` has getAnswerKeyJson and getQuestionMarks.
+// A question has its number in the subject, as on the scorecard. Marks that do not add up to the total are left out, as there.
+async function withQuestions(report, source) {
+    if (!source || !source.getQuestionMarks || !source.getAnswerKeyJson) return report;
+    const keys = {}, papers = {};
+    try {
+        const scored = report.students.filter((st) => st.hasScore);
+        await Promise.all([...new Map(scored.map((st) => [`${st.headerUsed}::${st.baseClass}`, st]))].map(async ([exam, st]) => {
+            keys[exam] = (await source.getAnswerKeyJson(st.headerUsed, st.baseClass))?.answer_key;
+        }));
+        await Promise.all([...new Map(scored.map((st) => [`${st.file}::${st.headerUsed}`, st]))].map(async ([paper, st]) => {
+            if (!keys[`${st.headerUsed}::${st.baseClass}`]?.question_wise) return;
+            papers[paper] = (await source.getQuestionMarks(st.file, st.headerUsed, false))?.students || {};
+        }));
+    } catch (err) {
+        console.error('The marks of each question were not loaded:', err);
+        return report;
+    }
+
+    const totals = new Map(), many = new Set(report.students.filter((s) => s.hasScore).map((s) => s.baseClass)).size > 1;
+    const students = report.students.map((st) => {
+        const saved = st.hasScore && papers[`${st.file}::${st.headerUsed}`]?.[st.name.trim().toUpperCase()];
+        if (!saved || Math.abs(saved.marks.reduce((a, b) => a + b, 0) - st.scoreNum) >= 0.05) return st;
+        const questions = questionsOfSet(keys[`${st.headerUsed}::${st.baseClass}`], saved.set);
+        if (questions.length !== saved.marks.length) return st;
+        const subjects = new Map();
+        questions.forEach((q, i) => {
+            const section = String(q.section || '').replace(/^section\s*/i, '').trim();
+            const name = String(q.subject || '').trim() || (section ? `Section ${section}` : 'Questions'), id = name.toLowerCase();
+            if (!subjects.has(id)) subjects.set(id, { name: /^math(ematic)?s?$/i.test(name) ? 'Maths' : /^computer science$/i.test(name) ? 'Computer' : name, got: 0, most: 0, questions: [] });
+            const subject = subjects.get(id), mark = saved.marks[i], most = questionMax(q);
+            subject.got += mark; subject.most += most;
+            subject.questions.push({ no: subject.questions.length + 1, mark, most });
+
+            if (!totals.has(id)) totals.set(id, { name: subject.name, got: 0, most: 0, questions: new Map() });
+            const all = totals.get(id), no = subject.questions.length;
+            const same = `${st.baseClass}|${no}|${String(q.question || saved.set).replace(/\W+/g, '').toLowerCase()}`;
+            if (!all.questions.has(same)) all.questions.set(same, { batch: st.baseClass, no, sets: new Set(), got: 0, most: 0, tried: 0, lost: 0, about: plainText(q.question) || plainText(q.topic) });
+            const one = all.questions.get(same);
+            one.sets.add(saved.set); one.got += mark; one.most += most; one.tried += 1; one.lost += mark < most ? 1 : 0;
+            all.got += mark; all.most += most;
+        });
+        return { ...st, subjects: [...subjects.values()] };
+    });
+
+    const analysis = [...totals.values()].map((subject) => {
+        const list = [...subject.questions.values()];
+        list.forEach((q) => {       // the letter of the set only where the sets ask something else
+            const other = list.some((o) => o !== q && o.batch === q.batch && o.no === q.no);
+            q.label = `${many ? `${q.batch}·` : ''}${q.no}${other ? [...q.sets].sort().join('') : ''}`;
+        });
+        const share = (q) => q.got / q.most;
+        const hardest = list.filter((q) => q.lost).sort((a, b) => share(a) - share(b) || b.lost - a.lost)[0];
+        const shown = many || list.length > 12 ? [...list].sort((a, b) => share(a) - share(b)).slice(0, many ? 6 : 12)     // too many for the space: the hardest ones
+            : list.sort((a, b) => a.batch.localeCompare(b.batch) || a.no - b.no || a.label.localeCompare(b.label));
+        return { name: subject.name, got: subject.got, most: subject.most, questions: shown, hardest };
+    });
+    return { ...report, students, analysis };
+}
+
 // Draws one report as an A4 PDF. A page ends between two rows of cards, never inside one.
 const MARGIN = 7;       // mm, as in @page
 const WIDTH = 741;      // CSS pixels between the margins
@@ -1244,7 +1215,7 @@ function latestReports(files, filesData) {
 }
 
 // Downloads one ZIP with a PDF for each batch of `files`. Returns the text to show.
-async function downloadLatest(files, getClassData, onStep = () => {}) {
+async function downloadLatest(files, getClassData, onStep = () => {}, source = window.api) {
     const batchOf = (file) => file.replace(/\.csv$/i, '').split('_')[0];
     const batches = [...new Set(files.map(batchOf))].sort();
     onStep('Reading the marks…');
@@ -1256,6 +1227,7 @@ async function downloadLatest(files, getClassData, onStep = () => {}) {
     })]);
 
     const found = batches.map((batch) => ({ batch, reports: latestReports(files.filter((f) => batchOf(f) === batch), filesData) }));
+    for (const { reports } of found) for (let i = 0; i < reports.length; i++) reports[i] = await withQuestions(reports[i], source);
     const reports = found.flatMap((f) => f.reports);
     if (!reports.length) throw new Error('There are no marks for a report yet.');
     const zip = new libs.JSZip();
@@ -1284,7 +1256,7 @@ async function downloadLatest(files, getClassData, onStep = () => {}) {
 
 window.getFullSubjectName = getFullSubjectName;
 window.AimsExamReport = {
-    dayGroups, reportData, downloadLatest,
+    dayGroups, reportData, withQuestions, downloadLatest,
     fileName: getExamReportOutputFileName,
     printHTML: buildExamReportPrintHTML,
     libs: async () => {

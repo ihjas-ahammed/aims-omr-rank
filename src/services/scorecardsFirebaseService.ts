@@ -836,14 +836,16 @@ export const scorecardsApi = {
     return { success: true, exams: Object.values<any>(answerKeysCache || {}).filter((k) => k?.answer_key?.question_wise).map((k) => `${k.exam_header}::${k.base_class}`) };
   },
 
-  // {NAME: {set, marks}} of one class and exam.
-  async getQuestionMarks(file: string, header: string): Promise<{ success: boolean; students: Record<string, Questions> }> {
+  // {NAME: {set, marks}} of one class and exam. Only one exam is watched, so a report reads without `watching`: the open exam stays watched.
+  async getQuestionMarks(file: string, header: string, watching = true): Promise<{ success: boolean; students: Record<string, Questions> }> {
     const exam = headerToDocId(header);
     if (!exam || !rtdb) return { success: false, students: {} };
-    const watch = watchNode('question_marks', `question_marks/${escapeRtdbKey(exam)}`);
-    await watch.ready;
+    const path = `question_marks/${escapeRtdbKey(exam)}`;
+    const watch = watching ? watchNode('question_marks', path) : null;
+    await watch?.ready;
+    const saved = watch ? watch.value : (await get(ref(rtdb, path))).val() || {};
     const ending = questionKey('', file);
-    return { success: true, students: Object.fromEntries(Object.entries<any>(watch.value).filter(([key, r]) => key.endsWith(ending) && Array.isArray(r?.marks))
+    return { success: true, students: Object.fromEntries(Object.entries<any>(saved).filter(([key, r]) => key.endsWith(ending) && Array.isArray(r?.marks))
       .map(([key, r]) => [unescapeRtdbKey(key.slice(0, -ending.length)), { set: r.set, marks: r.marks }])) };
   },
 

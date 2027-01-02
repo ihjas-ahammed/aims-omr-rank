@@ -75,7 +75,19 @@ function ExamReport({
     }, [selectedDayKey, dayGroups]);
 
     // Extract student data across all selected files for all variants of this day
-    const reportData = useMemo(() => window.AimsExamReport.reportData(currentDay, selectedFiles, filesData), [currentDay, selectedFiles, filesData]);
+    const totals = useMemo(() => window.AimsExamReport.reportData(currentDay, selectedFiles, filesData), [currentDay, selectedFiles, filesData]);
+
+    // The subjects and wrong questions come a moment later. When new marks arrive, the last report stays until the new one is there.
+    const [loaded, setLoaded] = useState(null);
+    const loads = useRef(0);
+    const shown = `${currentDay?.dayKey}|${selectedFiles.join()}`;
+    useEffect(() => {
+        if (!open) return;
+        const turn = ++loads.current;
+        window.AimsExamReport.withQuestions(totals, window.api).then((report) => setLoaded((last) => (last && last.turn > turn ? last : { turn, shown, report })));
+    }, [open, totals]);
+    const ready = loaded?.shown === shown;
+    const reportData = ready ? loaded.report : totals;
 
     // Filter and sort students for display
     const filteredStudents = useMemo(() => {
@@ -219,6 +231,7 @@ function ExamReport({
                     </FormControl>
 
                     <Button title="Export HTML"
+                        disabled={!ready}
                         variant="outlined"
                         onClick={handleDownloadHTML}
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>download</span>}
@@ -238,6 +251,7 @@ function ExamReport({
                     </Button>
 
                     <Button title="Print Report Cards"
+                        disabled={!ready}
                         variant="contained"
                         onClick={handlePrint}
                         startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>print</span>}
@@ -336,6 +350,39 @@ function ExamReport({
                     </Paper>
                 </Box>
 
+                {/* Subjects: average, how much of each question was right, the hardest question */}
+                {reportData.analysis?.length > 0 && (
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: `repeat(${Math.min(reportData.analysis.length, 4)}, minmax(0, 1fr))` }, gap: { xs: 1, lg: 2 }, mb: { xs: 1.5, lg: 3 } }}>
+                        {reportData.analysis.map((s) => {
+                            const percent = (q) => Math.round(q.got / q.most * 100);
+                            const shade = (pct) => (pct >= 80 ? '#047857' : pct >= 53 ? '#b45309' : '#dc2626');
+                            return (
+                                <Paper key={s.name} elevation={0} sx={{ p: 1.5, borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', bgcolor: '#ffffff', minWidth: 0 }}>
+                                    <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.75 }}>
+                                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: '#0f172a' }}>{s.name}</Typography>
+                                        <Typography sx={{ fontSize: 15, fontWeight: 900, color: shade(percent(s)) }}>{percent(s)}%</Typography>
+                                    </Box>
+                                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
+                                        {s.questions.map((q) => {
+                                            const hard = q === s.hardest && percent(q) < 80, color = shade(percent(q));
+                                            return (
+                                                <Box key={q.label} component="span" title={q.about} sx={{ fontSize: 11, fontWeight: 700, px: 0.75, py: 0.1, borderRadius: '5px', border: `1px solid ${color}`, color: hard ? '#ffffff' : color, bgcolor: hard ? color : 'transparent' }}>
+                                                    <Box component="b" sx={{ mr: 0.5, color: hard ? '#ffffff' : '#0f172a' }}>{q.label}</Box>{percent(q)}%
+                                                </Box>
+                                            );
+                                        })}
+                                    </Box>
+                                    {s.hardest && (
+                                        <Typography noWrap title={s.hardest.about} sx={{ fontSize: 11.5, fontWeight: 600, color: '#475569', mt: 0.75 }}>
+                                            <Box component="b" sx={{ color: '#dc2626', mr: 0.5 }}>{s.hardest.label}</Box>{s.hardest.about || `${s.hardest.lost} of ${s.hardest.tried} lost marks`}
+                                        </Typography>
+                                    )}
+                                </Paper>
+                            );
+                        })}
+                    </Box>
+                )}
+
                 {/* Filter and Search Bar */}
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2.5, flexWrap: 'wrap', gap: 1.5 }}>
                     <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -404,7 +451,7 @@ function ExamReport({
                         </Button>
                     </Box>
 
-                    <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+                    <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', minWidth: 0 }}>
                         <TextField
                             size="small"
                             placeholder="Search candidate name…"
@@ -413,7 +460,7 @@ function ExamReport({
                             InputProps={{
                                 startAdornment: <span className="material-symbols-rounded" style={{ fontSize: 18, color: '#94a3b8', marginRight: 6 }}>search</span>
                             }}
-                            sx={{ width: 220, '& .MuiOutlinedInput-root': { height: 32, fontSize: 12.5, bgcolor: '#ffffff' } }}
+                            sx={{ width: 220, flexShrink: 1, minWidth: 0, '& .MuiOutlinedInput-root': { height: 32, fontSize: 12.5, bgcolor: '#ffffff' } }}
                         />
                         <Select
                             size="small"
@@ -489,7 +536,17 @@ function ExamReport({
 
                                     {/* Middle: Subject description & Details */}
                                     <Box sx={{ mb: 1.5, p: 1, borderRadius: '8px', bgcolor: '#f8fafc', border: '1px solid rgba(0,0,0,0.04)' }}>
-                                        {st.isImprovement ? (
+                                        {st.subjects ? st.subjects.map((s) => (
+                                            <Box key={s.name} sx={{ display: 'grid', gridTemplateColumns: '68px 44px minmax(0, 1fr)', alignItems: 'center', fontSize: 11.5, lineHeight: 1.7 }}>
+                                                <Box component="span" sx={{ fontWeight: 600, color: '#475569' }}>{s.name}</Box>
+                                                <b>{Math.round(s.got * 10) / 10}/{s.most}</b>
+                                                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.4 }}>
+                                                    {s.questions.filter((q) => q.mark < q.most).map((q) => (
+                                                        <Box key={q.no} component="span" title={`${q.mark}/${q.most}`} sx={{ minWidth: 16, px: 0.4, textAlign: 'center', fontSize: 10.5, fontWeight: 800, lineHeight: '14px', borderRadius: '4px', border: '1px solid #dc2626', bgcolor: q.mark > 0 ? '#ffffff' : '#dc2626', color: q.mark > 0 ? '#b91c1c' : '#ffffff' }}>{q.no}</Box>
+                                                    ))}
+                                                </Box>
+                                            </Box>
+                                        )) : st.isImprovement ? (
                                             <Box>
                                                 <Typography sx={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>
                                                     Improvement Subjects:

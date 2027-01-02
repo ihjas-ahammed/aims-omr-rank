@@ -17,7 +17,7 @@ const api = {
   getQuestionMarks: async (file: string, header: string) => (await scorecardsApi.getQuestionMarks(file, header)).students,
   writeCell: scorecardsApi.writeCell,
   watchAutoSend,
-  downloadReports: (files: string[], onStep: (step: string) => void) => examReport.downloadLatest(files, scorecardsApi.getCSVData, onStep),
+  downloadReports: (files: string[], onStep: (step: string) => void) => examReport.downloadLatest(files, scorecardsApi.getCSVData, onStep, scorecardsApi),
   savePhone: (file: string, name: string, phone: string) => scorecardsApi.writeCell(file, -1, 2, phone, { name, header: 'phone' }),
   subscribe: (changed: (what?: string) => void) => {
     const tell = (e: Event) => changed((e as CustomEvent).detail?.scope);
