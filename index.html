@@ -41,12 +41,16 @@
     <div id="root"></div>
     <script>
       if ('serviceWorker' in navigator) {
-        let isReloading = false;
+        // The first visit has no older version to replace: a reload there would clear what is being typed.
+        let isFirst = !navigator.serviceWorker.controller, isReloading = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          if (!isReloading) {
-            isReloading = true;
-            window.location.reload();
+          if (isFirst) {
+            isFirst = false;
+            return;
           }
+          if (isReloading) return;
+          isReloading = true;
+          window.location.reload();
         });
 
         window.addEventListener('load', () => {
