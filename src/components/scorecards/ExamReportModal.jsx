@@ -119,6 +119,9 @@ function ExamReport({
         });
     }, [reportData.students, filterTier, searchTerm, sortBy]);
 
+    const [layout, setLayout] = useState(() => window.AimsExamReport.layout());
+    const change = (value) => { const next = { ...layout, ...value }; setLayout(next); window.AimsExamReport.saveLayout(next); };
+
     const handlePrint = () => {
         const html = window.AimsExamReport.printHTML(reportData, filteredStudents);
         const safeTitle = window.AimsExamReport.fileName(reportData);
@@ -229,6 +232,20 @@ function ExamReport({
                             ))}
                         </Select>
                     </FormControl>
+                    <Select size="small" title="Columns" value={layout.columns} onChange={(e) => change({ columns: e.target.value })}
+                        renderValue={(n) => <Box component="span" sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}><span className="material-symbols-rounded" style={{ fontSize: 18 }}>view_column</span>{n || 'Auto'}</Box>}
+                        input={<OutlinedInput sx={{ height: 36, flexShrink: 0, bgcolor: '#f8fafc', fontSize: 13, fontWeight: 700, borderRadius: '8px', '& .MuiSelect-select': { pl: 1 } }} />}>
+                        {[0, 2, 3, 4, 5, 6].map((n) => <MenuItem key={n} value={n} sx={{ fontSize: 13 }}>{n ? `${n} columns` : 'Auto'}</MenuItem>)}
+                    </Select>
+                    <Button title="Fill two pages"
+                        variant={layout.twoPages ? 'contained' : 'outlined'}
+                        aria-pressed={layout.twoPages}
+                        onClick={() => change({ twoPages: !layout.twoPages })}
+                        startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>auto_stories</span>}
+                        sx={{ textTransform: 'none', fontWeight: 700, fontSize: 13, height: 36, borderRadius: '8px', flexShrink: 0, boxShadow: 'none', ...(layout.twoPages ? { bgcolor: '#4f46e5' } : { color: '#4f46e5', borderColor: 'rgba(79,70,229,0.4)' }) }}
+                    >
+                        2 pages
+                    </Button>
 
                     <Button title="Export HTML"
                         disabled={!ready}
@@ -529,7 +546,7 @@ function ExamReport({
                                                 {st.name}
                                             </Typography>
                                             <Typography sx={{ fontSize: 11, color: '#64748b', fontWeight: 600, mt: 0.25 }}>
-                                                {st.baseClass}{st.category && st.category !== 'MAIN' ? ' (' + st.category + ')' : ''} {st.phone ? `· ${st.phone}` : ''}
+                                                {st.baseClass}{st.category && st.category !== 'MAIN' ? ' (' + st.category + ')' : ''} 
                                             </Typography>
                                         </Box>
                                     </Box>

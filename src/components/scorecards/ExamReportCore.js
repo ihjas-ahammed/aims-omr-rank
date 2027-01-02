@@ -124,7 +124,76 @@ function getExamReportOutputFileName(reportData) {
 
 const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-function buildExamReportPrintHTML(reportData, students) {
+// How the report is printed: columns (0: the program chooses) and twoPages. Kept in this browser, also for the ZIP.
+const LAYOUT = 'aims_exam_report_layout';
+function layout() {
+    try { return { columns: 0, twoPages: false, ...JSON.parse(localStorage.getItem(LAYOUT) || '{}') }; } catch (_) { return { columns: 0, twoPages: false }; }
+}
+function saveLayout(value) {
+    try { localStorage.setItem(LAYOUT, JSON.stringify(value)); } catch (_) {}
+}
+
+// Runs inside the report: its text is also put into the printed page, so it may use nothing from outside.
+// Makes long names fit, and with data-pages="2" finds the biggest letters with which everything is on two full pages.
+function fitReport(doc) {
+    const PAGE = 1058, GAP = 5;         // CSS pixels: the height of a page between the margins, the space between two rows
+    const body = doc.body, root = doc.documentElement.style, grid = doc.querySelector('.cards-grid');
+    const cards = [...grid.children], names = [...doc.querySelectorAll('.student-name')], chosen = Number(grid.dataset.columns);
+    const before = body.style.cssText;
+    body.style.cssText = 'width:741px;max-width:none;margin:0;padding:0';
+    const fitNames = () => {
+        names.forEach((el) => { el.style.fontSize = ''; });
+        const sizes = names.map((el) => (el.scrollWidth > el.clientWidth ? el.clientWidth / (el.scrollWidth + 2) * parseFloat(getComputedStyle(el).fontSize) : 0));
+        names.forEach((el, i) => { if (sizes[i]) el.style.fontSize = `${sizes[i].toFixed(2)}px`; });
+        return Math.min(99, ...sizes.filter(Boolean));
+    };
+    const set = (columns, k, air) => {
+        root.setProperty('--k', k); root.setProperty('--air', `${air}px`); root.setProperty('--a', Math.min(Math.max(k, 1), 1.25));
+        grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+    };
+    grid.style.gridTemplateRows = '';
+    cards.forEach((card) => { card.style.breakBefore = ''; card.classList.remove('page-start'); });
+
+    if (grid.dataset.pages !== '2' || !cards.length) {
+        set(chosen || 5, 1, 0);
+        fitNames();
+    } else {
+        const tight = [...grid.querySelectorAll('.meta-row, .subj > span, .subj > b')];
+        // The best row to start the second page with, or null when it does not fit on two pages
+        const split = (columns, k, air) => {
+            set(columns, k, air);
+            if (fitNames() < 7.5 && k > 1) return null;
+            if (k > 0.8 && tight.some((el) => el.scrollWidth > el.clientWidth + 1)) return null;
+            const rows = cards.filter((_, i) => i % columns === 0).map((card) => card.getBoundingClientRect().height);
+            const top = body.getBoundingClientRect().top, box = grid.getBoundingClientRect();
+            const room = [PAGE - (box.top - top), PAGE - (doc.querySelector('.report-footer').getBoundingClientRect().bottom - box.bottom)];
+            let best = null;
+            for (let first = 1; first <= rows.length; first++) {
+                const high = (list) => list.reduce((a, b) => a + b + GAP, -GAP), rest = rows.length - first;
+                const spare = [(room[0] - high(rows.slice(0, first))) / first, rest ? (room[1] - high(rows.slice(first))) / rest : 0];
+                if (spare[0] < 0 || spare[1] < 0 || (!rest && room[1] < 0)) continue;
+                if (!best || Math.min(...spare) > Math.min(...best.spare)) best = { first, spare, rows };
+            }
+            return best;
+        };
+        const biggest = (low, high, fits) => { for (let i = 0; i < 8; i++) { const mid = (low + high) / 2; if (fits(mid)) low = mid; else high = mid; } return low; };
+        const SMALL = 0.6;
+        const found = (chosen ? [chosen] : [2, 3, 4, 5, 6]).map((columns) => ({ columns, k: split(columns, SMALL, 0) ? biggest(SMALL, 3, (k) => split(columns, k, 0)) : 0 }));
+        const { columns, k } = found.reduce((a, b) => (b.k > a.k + 0.02 ? b : a));
+        if (!k) {                       // too many students for two pages
+            set(columns, SMALL, 0);
+            fitNames();
+        } else {
+            const air = biggest(0, 6 * k, (n) => split(columns, k, n)), { first, spare, rows } = split(columns, k, air);
+            grid.style.gridTemplateRows = rows.map((h, i) => `${(h + Math.min(spare[i < first ? 0 : 1], h * 0.5)).toFixed(2)}px`).join(' ');
+            const start = cards[first * columns];
+            if (start) { start.style.breakBefore = 'page'; start.classList.add('page-start'); }
+        }
+    }
+    body.style.cssText = before;
+}
+
+function buildExamReportPrintHTML(reportData, students, { columns, twoPages } = layout()) {
     const isImp = reportData.examInfo?.isImprovement;
     const isCum = reportData.examInfo?.isCumulative;
     const titleType = isImp ? 'IMPROVEMENT PRACTICE EXAM SCORECARD REPORT' : (isCum ? 'CUMULATIVE EXAM PERFORMANCE REPORT' : 'DAILY EXAM PERFORMANCE EVALUATION REPORT');
@@ -135,15 +204,16 @@ function buildExamReportPrintHTML(reportData, students) {
     const absentStudents = students.filter(st => !st.hasScore);
     const scoredStudents = students.filter(st => st.hasScore);
 
+    const batches = new Set(students.map((st) => st.baseClass)).size;
+    const group = (st) => [batches > 1 && st.baseClass, !['MAIN', 'NONCS'].includes(st.category) && st.category].filter(Boolean).map(escapeHtml).join(' · ');
     const absentListHtml = absentStudents.length === 0 ? '' : `
         <div class="absent-section">
             <div class="absent-title">Absent / Not Evaluated <span class="absent-count">${absentStudents.length}</span></div>
             <ol class="absent-list">
-                ${absentStudents.map((st, i) => `<li>${i + 1}. <span class="absent-name" title="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>${st.baseClass ? `<span class="absent-meta">${st.baseClass}${st.category && st.category !== 'MAIN' ? ' · ' + st.category : ''}</span>` : ''}</li>`).join('')}
+                ${absentStudents.map((st, i) => `<li>${i + 1}. <span class="absent-name" title="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span><span class="absent-meta">${group(st)}</span></li>`).join('')}
             </ol>
         </div>`;
 
-    const batches = new Set(students.map((st) => st.baseClass)).size;
     const shade = (pct) => (pct >= 80 ? 'good' : pct >= 53 ? 'mid' : 'low');
     const cardsHtml = scoredStudents.map((st) => {
         // Each subject with its marks and the numbers of the questions that lost marks (filled: no mark at all)
@@ -154,10 +224,11 @@ function buildExamReportPrintHTML(reportData, students) {
             <div class="student-card ${st.tier}">
                 <div class="name-row">
                     <span class="rank-badge r${st.rank}">${st.rank}</span>
-                    <span class="student-name" style="font-size:${Math.min(10.5, Math.max(7, 150 / st.name.length)).toFixed(1)}px" title="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>
+                    <span class="student-name" title="${escapeHtml(st.name)}">${escapeHtml(st.name)}</span>
                 </div>
                 <div class="meta-row">
-                    <span class="student-meta">${[batches > 1 && st.baseClass, !['MAIN', 'NONCS'].includes(st.category) && st.category, String(st.phone || '').split(',')[0]].filter(Boolean).map(escapeHtml).join(' · ')}</span>
+                    <span class="student-meta">${group(st)}</span>
+                    <span class="bar"><u style="width:${Math.min(100, Math.max(0, st.pct)).toFixed(0)}%"></u></span>
                     <span class="score">${round(st.scoreNum)}<small>/${st.studentMax}</small><em>${Math.round(st.pct)}%</em></span>
                 </div>
                 ${lines}
@@ -192,9 +263,11 @@ function buildExamReportPrintHTML(reportData, students) {
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
         }
+        :root { --k: 1; --a: 1; --air: 0px; }
         body {
-            margin: 0;
+            margin: 0 auto;
             padding: 12px;
+            max-width: 765px;
             font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             background: #ffffff;
             color: #0f172a;
@@ -476,7 +549,7 @@ function buildExamReportPrintHTML(reportData, students) {
             page-break-inside: avoid;
         }
         .absent-title {
-            font-size: 10px;
+            font-size: calc(10px * var(--a));
             font-weight: 800;
             color: #475569;
             text-transform: uppercase;
@@ -498,7 +571,7 @@ function buildExamReportPrintHTML(reportData, students) {
             padding: 0;
             column-count: 5;
             column-gap: 14px;
-            font-size: 9px;
+            font-size: calc(9px * var(--a));
             color: #334155;
         }
         .absent-list li {
@@ -511,14 +584,14 @@ function buildExamReportPrintHTML(reportData, students) {
         }
         .absent-meta {
             color: #94a3b8;
-            font-size: 7.5px;
+            font-size: calc(7.5px * var(--a));
             margin-left: 4px;
         }
         .student-card {
             border: 1px solid #cbd5e1;
             border-left: 3px solid #94a3b8;
             border-radius: 6px;
-            padding: 3px 5px 3px;
+            padding: calc(3px * var(--k)) calc(5px * var(--k));
             background: #ffffff;
             min-width: 0;
             break-inside: avoid;
@@ -533,13 +606,13 @@ function buildExamReportPrintHTML(reportData, students) {
             gap: 4px;
         }
         .rank-badge {
-            min-width: 16px;
-            height: 13px;
+            min-width: calc(16px * var(--k));
+            height: calc(13px * var(--k));
             padding: 0 2px;
             border-radius: 3px;
-            font-size: 8.5px;
+            font-size: calc(8.5px * var(--k));
             font-weight: 900;
-            line-height: 13px;
+            line-height: calc(13px * var(--k));
             text-align: center;
             flex-shrink: 0;
             background: #e2e8f0;
@@ -550,52 +623,75 @@ function buildExamReportPrintHTML(reportData, students) {
         .rank-badge.r3 { background: #b45309; color: #ffffff; }
         .student-name {
             min-width: 0;
+            font-size: calc(10.5px * var(--k));
             font-weight: 800;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            line-height: 14px;
+            line-height: calc(14px * var(--k));
         }
         .meta-row {
             display: flex;
-            align-items: baseline;
+            align-items: center;
             justify-content: space-between;
-            gap: 4px;
+            gap: calc(5px * var(--k));
         }
         .student-meta {
-            font-size: 8px;
+            font-size: calc(8px * var(--k));
             color: #64748b;
             font-weight: 600;
             line-height: 1.3;
-            min-width: 0;
             white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
         }
+        .student-meta:empty { display: none; }
+        .bar {
+            flex: 1 1 0;
+            min-width: calc(14px * var(--k));
+            height: calc(4px * var(--k));
+            border-radius: 9px;
+            background: #e2e8f0;
+            overflow: hidden;
+        }
+        .bar u { display: block; height: 100%; border-radius: 9px; background: #059669; }
+        .average .bar u { background: #d97706; }
+        .retest .bar u { background: #dc2626; }
         .score {
             flex-shrink: 0;
-            font-size: 11.5px;
+            font-size: calc(11.5px * var(--k));
             font-weight: 900;
-            line-height: 15px;
+            line-height: calc(15px * var(--k));
         }
-        .score small { font-size: 8px; color: #64748b; font-weight: 700; }
-        .score em { font-style: normal; font-size: 10px; margin-left: 4px; }
+        .score small { font-size: calc(8px * var(--k)); color: #64748b; font-weight: 700; }
+        .score em { font-style: normal; font-size: calc(10px * var(--k)); margin-left: 4px; }
         .top .score em { color: #047857; }
         .average .score em { color: #b45309; }
         .retest .score em { background: #dc2626; color: #ffffff; border-radius: 3px; padding: 0 3px; }
         .subj {
             display: grid;
-            grid-template-columns: 46px 28px minmax(0, 1fr);
+            grid-template-columns: calc(48px * var(--k)) calc(28px * var(--k)) minmax(0, 1fr);
             align-items: center;
             border-top: 1px solid #f1f5f9;
-            font-size: 8.5px;
+            font-size: calc(8.5px * var(--k));
             line-height: 1.2;
-            padding: 1.5px 0;
+            padding: calc(1.5px * var(--k) + var(--air)) 0;
         }
         .subj span { font-weight: 600; color: #334155; white-space: nowrap; overflow: hidden; }
         .subj > b { font-weight: 900; }
-        .subj div { display: flex; flex-wrap: wrap; gap: 2px; min-height: 11px; }
-        .subj i, .key i {
+        .subj div { display: flex; flex-wrap: wrap; gap: 2px; min-height: calc(11px * var(--k)); }
+        .subj i {
+            font-style: normal;
+            font-size: calc(8px * var(--k));
+            font-weight: 800;
+            line-height: calc(9px * var(--k));
+            min-width: calc(11px * var(--k));
+            padding: 0 2px;
+            text-align: center;
+            border: 1px solid #dc2626;
+            border-radius: 3px;
+            background: #dc2626;
+            color: #ffffff;
+        }
+        .key i {
             font-style: normal;
             font-size: 8px;
             font-weight: 800;
@@ -613,7 +709,7 @@ function buildExamReportPrintHTML(reportData, students) {
         .subj-names {
             border-top: 1px solid #f1f5f9;
             padding-top: 2px;
-            font-size: 8.5px;
+            font-size: calc(8.5px * var(--k));
             font-weight: 600;
             color: #475569;
         }
@@ -705,7 +801,7 @@ function buildExamReportPrintHTML(reportData, students) {
     </div>
 
     ${analysisHtml}
-    <div class="cards-grid">
+    <div class="cards-grid" data-columns="${columns || 0}" data-pages="${twoPages ? 2 : 0}">
         ${cardsHtml}
     </div>
     ${absentListHtml}
@@ -717,9 +813,10 @@ function buildExamReportPrintHTML(reportData, students) {
     </div>
 
     <script>
+        const fitReport = ${fitReport};
         function downloadReportHTML() {
             const safeTitle = ${JSON.stringify(outputFileName)};
-            const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+            const htmlContent = '<!DOCTYPE html>' + document.documentElement.outerHTML;
             const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -735,9 +832,10 @@ function buildExamReportPrintHTML(reportData, students) {
             try {
                 document.title = ${JSON.stringify(outputFileName)};
             } catch (e) {}
-            setTimeout(function() {
-                window.print();
-            }, 350);
+            Promise.race([document.fonts.ready, new Promise(function(done) { setTimeout(done, 4000); })]).then(function() {
+                fitReport(document);
+                setTimeout(function() { window.print(); }, 350);
+            });
         };
     </script>
 </body>
@@ -1167,6 +1265,7 @@ async function reportPdf(report, { html2canvas, jsPDF }) {
         await new Promise((resolve) => { frame.onload = resolve; document.body.appendChild(frame); });
         const doc = frame.contentDocument;
         await Promise.race([doc.fonts.ready, new Promise((resolve) => setTimeout(resolve, 5000))]);
+        fitReport(doc);
         // Long subject names make the rows wider than the page. Then everything gets a little smaller, as in print.
         const width = Math.max(WIDTH, doc.documentElement.scrollWidth);
         frame.style.width = `${width}px`;
@@ -1174,7 +1273,8 @@ async function reportPdf(report, { html2canvas, jsPDF }) {
         const height = doc.body.scrollHeight;
         frame.style.height = `${height}px`;
         const rows = [...new Set([...doc.querySelectorAll('.student-card, .absent-section, .absent-list li, .report-footer')].map((el) => Math.floor(el.getBoundingClientRect().top)))].sort((a, b) => a - b);
-        const cuts = [0];
+        const start = doc.querySelector('.page-start'), cuts = [0];
+        if (start) cuts.push(Math.floor(start.getBoundingClientRect().top));
         while (height - cuts[cuts.length - 1] > pageHeight) {
             const top = cuts[cuts.length - 1];
             cuts.push(rows.filter((y) => y > top && y <= top + pageHeight).pop() || Math.floor(top + pageHeight));
@@ -1256,7 +1356,7 @@ async function downloadLatest(files, getClassData, onStep = () => {}, source = w
 
 window.getFullSubjectName = getFullSubjectName;
 window.AimsExamReport = {
-    dayGroups, reportData, withQuestions, downloadLatest,
+    dayGroups, reportData, withQuestions, downloadLatest, layout, saveLayout,
     fileName: getExamReportOutputFileName,
     printHTML: buildExamReportPrintHTML,
     libs: async () => {
