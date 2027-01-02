@@ -16,7 +16,7 @@ const { Box, Typography } = MaterialUI;
 
 window.SettingsGroup = function SettingsGroup({ children }) {
     return (
-        <Box sx={{ border: '1px solid rgba(0,0,0,0.08)', borderRadius: '8px', mb: 3, bgcolor: '#ffffff', overflow: 'hidden' }}>
+        <Box sx={{ border: '1px solid rgba(0,0,0,0.08)', borderRadius: '8px', mb: { xs: 1.25, lg: 3 }, bgcolor: '#ffffff', overflow: 'hidden' }}>
             {React.Children.map(children, (child, index) => {
                 if (!React.isValidElement(child)) return child;
                 const isLast = index === React.Children.count(children) - 1;

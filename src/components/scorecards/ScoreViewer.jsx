@@ -514,7 +514,7 @@ window.CompactStudentCard = function CompactStudentCard({ student, isSent, isSel
                         <span>
                             {student.file.replace(/\.csv$/i, '')}
                             {!isImp && subjects && ` · ${dateLabel} ${subjects}`}
-                            {student.attendanceMatch?.enroll_number && ` · Ad No. ${student.attendanceMatch.enroll_number}`}
+                            {student.attendanceMatch?.enroll_number && <> · <span className="aims-wide">Ad No. </span>{student.attendanceMatch.enroll_number}</>}
                         </span>
                         {isImp && (
                             (student.improvementMeta && student.improvementMeta.is_registered && maxScore > 0) ? (
@@ -1247,6 +1247,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
         TableCell, TableContainer, TableHead, TableRow, Paper, CircularProgress, Popover 
     } = MaterialUI;
 
+    const halfScreen = MaterialUI.useMediaQuery('(max-width:1199.95px)', { noSsr: true });
     const [selectedFiles, setSelectedFiles] = useState([]);
     const [filesData, setFilesData] = useState({});
     const [searchTerm, setSearchTerm] = useState('');
@@ -4224,6 +4225,31 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
 
     const winInputSx = { '& .MuiOutlinedInput-root': { bgcolor: 'rgba(0,0,0,0.02)', borderRadius: '6px', color: 'text.primary', fontSize: 13, '& fieldset': { border: '1px solid rgba(0,0,0,0.1)', borderRadius: '6px' }, '&:hover fieldset': { border: '1px solid rgba(0,0,0,0.2)' }, '&.Mui-focused fieldset': { border: '2px solid #2563c4' } }, '& .MuiInputLabel-root': { fontSize: 12, color: 'text.secondary', '&.Mui-focused': { color: '#2563c4' } } };
 
+    const tierButtons = (
+        <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+            <Button size="small" onClick={() => setFilterTier('all')} sx={tierBtnSx(filterTier === 'all', '#475569')}>All · {counts.all}</Button>
+            <Button size="small" onClick={() => setFilterTier('retest')} sx={tierBtnSx(filterTier === 'retest', '#DC2626')}>Retest · {counts.retest}</Button>
+            <Button size="small" onClick={() => setFilterTier('average')} sx={tierBtnSx(filterTier === 'average', '#D97706')}>Average · {counts.average}</Button>
+            <Button size="small" onClick={() => setFilterTier('excellent')} sx={tierBtnSx(filterTier === 'excellent', '#059669')}>Excellent · {counts.excellent}</Button>
+            <Button size="small" onClick={() => setFilterTier('pending')} sx={tierBtnSx(filterTier === 'pending', '#94a3b8')}>Pending · {counts.pending}</Button>
+            {counts.unsent > 0 && (
+                <Button
+                    size="small"
+                    onClick={() => setFilterTier(filterTier === 'unsent' ? 'all' : 'unsent')}
+                    sx={{
+                        ...tierBtnSx(filterTier === 'unsent', '#d97706'),
+                        fontWeight: 800,
+                        border: filterTier === 'unsent' ? '1.5px solid #d97706' : '1px solid rgba(217,119,6,0.3)',
+                        bgcolor: filterTier === 'unsent' ? 'rgba(217,119,6,0.18)' : 'rgba(217,119,6,0.06)',
+                        color: '#b45309',
+                    }}
+                >
+                    Unsent · {counts.unsent}
+                </Button>
+            )}
+        </Box>
+    );
+
     return (
         <Box>
             {/* Top Dashboard Progress Overview */}
@@ -4233,15 +4259,16 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         bgcolor: '#ffffff',
                         border: '1px solid rgba(0, 0, 0, 0.08)',
                         borderRadius: '10px',
-                        p: { xs: 1.5, sm: 2 },
-                        mb: 2.5,
+                        p: { xs: 1, lg: 2 },
+                        mb: { xs: 1, lg: 2.5 },
+                        display: { xs: 'flex', lg: 'block' }, alignItems: 'center', gap: 1.5,
                         boxShadow: '0 1px 4px rgba(0,0,0,0.04)',
                     }}
                 >
-                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: { xs: 0, lg: 1.5 }, flexWrap: 'wrap', gap: 1 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <span className="material-symbols-rounded" style={{ fontSize: 20, color: '#2563eb' }}>analytics</span>
-                            <Typography sx={{ fontSize: 13, fontWeight: 800, color: 'text.primary', letterSpacing: '-0.01em' }}>
+                            <span className="material-symbols-rounded aims-wide" style={{ fontSize: 20, color: '#2563eb' }}>analytics</span>
+                            <Typography className="aims-wide" sx={{ fontSize: 13, fontWeight: 800, color: 'text.primary', letterSpacing: '-0.01em' }}>
                                 Exam Progress Overview
                             </Typography>
                             {effectiveExamHeader && (
@@ -4260,7 +4287,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                 />
                             )}
                         </Box>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Box className="aims-wide" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                             {loadingSentStatus && (
                                 <Typography sx={{ fontSize: 11, color: 'text.secondary', display: 'flex', alignItems: 'center', gap: 0.5 }}>
                                     <CircularProgress size={12} thickness={5} /> Syncing sent status…
@@ -4269,10 +4296,10 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         </Box>
                     </Box>
 
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2 }}>
+                    <Box sx={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' }, gap: { xs: 0.75, sm: 2 } }}>
                         {/* Progress Bar 1: Entered / Total */}
-                        <Box sx={{ bgcolor: 'rgba(248, 250, 252, 0.85)', p: 1.5, borderRadius: '8px', border: '1px solid rgba(0,0,0,0.05)' }}>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
+                        <Box sx={{ bgcolor: { lg: 'rgba(248, 250, 252, 0.85)' }, p: { xs: 0, lg: 1.5 }, borderRadius: '8px', border: { lg: '1px solid rgba(0,0,0,0.05)' } }}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: { xs: 0.25, lg: 0.75 } }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                                     <span className="material-symbols-rounded" style={{ fontSize: 17, color: '#2563eb' }}>edit_document</span>
                                     <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.primary' }}>
@@ -4283,7 +4310,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                     {progressMetrics.entered} / {progressMetrics.total} · {progressMetrics.enteredPct}%
                                 </Typography>
                             </Box>
-                            <Box sx={{ width: '100%', height: 9, bgcolor: '#e2e8f0', borderRadius: '5px', overflow: 'hidden', mb: 0.75 }}>
+                            <Box sx={{ width: '100%', height: { xs: 5, lg: 9 }, bgcolor: '#e2e8f0', borderRadius: '5px', overflow: 'hidden', mb: { xs: 0, lg: 0.75 } }}>
                                 <Box
                                     sx={{
                                         width: `${progressMetrics.enteredPct}%`,
@@ -4294,7 +4321,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                     }}
                                 />
                             </Box>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Box className="aims-wide" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
                                     {progressMetrics.entered} of {progressMetrics.total} students recorded
                                 </Typography>
@@ -4307,8 +4334,8 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         </Box>
 
                         {/* Progress Bar 2: Sent / Entered */}
-                        <Box sx={{ bgcolor: 'rgba(248, 250, 252, 0.85)', p: 1.5, borderRadius: '8px', border: '1px solid rgba(0,0,0,0.05)' }}>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.75 }}>
+                        <Box sx={{ bgcolor: { lg: 'rgba(248, 250, 252, 0.85)' }, p: { xs: 0, lg: 1.5 }, borderRadius: '8px', border: { lg: '1px solid rgba(0,0,0,0.05)' } }}>
+                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, mb: { xs: 0.25, lg: 0.75 } }}>
                                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
                                     <span className="material-symbols-rounded" style={{ fontSize: 17, color: '#059669' }}>mark_email_read</span>
                                     <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.primary' }}>
@@ -4319,7 +4346,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                     {progressMetrics.sent} / {progressMetrics.entered} · {progressMetrics.sentPct}%
                                 </Typography>
                             </Box>
-                            <Box sx={{ width: '100%', height: 9, bgcolor: '#e2e8f0', borderRadius: '5px', overflow: 'hidden', mb: 0.75 }}>
+                            <Box sx={{ width: '100%', height: { xs: 5, lg: 9 }, bgcolor: '#e2e8f0', borderRadius: '5px', overflow: 'hidden', mb: { xs: 0, lg: 0.75 } }}>
                                 <Box
                                     sx={{
                                         width: `${progressMetrics.sentPct}%`,
@@ -4330,7 +4357,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                                     }}
                                 />
                             </Box>
-                            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Box className="aims-wide" sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                 <Typography sx={{ fontSize: 11, color: 'text.secondary' }}>
                                     {progressMetrics.sent} sent out of {progressMetrics.entered} entered
                                 </Typography>
@@ -4372,10 +4399,11 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                 </Box>
             )}
 
+            <Box sx={{ display: { xs: 'block', sm: 'flex', lg: 'block' }, alignItems: 'center', gap: 1, mb: { sm: 1, lg: 0 }, '& > :first-of-type': { flex: 1, minWidth: 0, mb: { sm: 0, lg: 3 } } }}>
             <window.SettingsGroup>
-                <Box sx={{ p: { xs: 1.25, lg: 2 }, display: 'flex', gap: { xs: 1, lg: 2 }, alignItems: 'center', '& > *': { minWidth: 0 } }}>
+                <Box sx={{ p: { xs: 0.75, lg: 2 }, display: 'flex', gap: { xs: 0.75, lg: 2 }, alignItems: 'center', '& > *': { minWidth: 0 } }}>
                     <Box sx={{ flex: 1 }}>
-                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em', mb: 0.75 }}>
+                        <Typography className="aims-wide" sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em', mb: 0.75 }}>
                             Class ({selectedClasses.length} Selected)
                         </Typography>
                         <Select
@@ -4405,7 +4433,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     </Box>
 
                     <Box sx={{ flex: 1 }}>
-                        <Typography sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em', mb: 0.75 }}>
+                        <Typography className="aims-wide" sx={{ fontSize: 11, fontWeight: 700, color: 'text.secondary', textTransform: 'uppercase', letterSpacing: '0.05em', mb: 0.75 }}>
                             Category ({selectedCategories.includes('ALL') ? 'ALL' : selectedCategories.join(', ')})
                         </Typography>
                         <Select
@@ -4446,7 +4474,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             </window.SettingsGroup>
 
             {/* Quick Action Management Bar */}
-            <Box className="aims-tools" sx={{ display: 'flex', gap: { xs: 0.75, lg: 1.25 }, flexWrap: 'wrap', mb: { xs: 1.5, lg: 3.5 }, pb: { xs: 1.5, lg: 2.5 }, borderBottom: '1px solid rgba(0,0,0,0.08)' }}>
+            <Box className="aims-tools" sx={{ display: 'flex', gap: { xs: 0.75, lg: 1.25 }, flexWrap: { xs: 'wrap', sm: 'nowrap', lg: 'wrap' }, mb: { xs: 1, sm: 0, lg: 3.5 }, pb: { xs: 0, lg: 2.5 }, borderBottom: { lg: '1px solid rgba(0,0,0,0.08)' } }}>
                 <Button title="Create Class"
                     startIcon={<span className="material-symbols-rounded" style={{ fontSize: 18 }}>domain_add</span>} 
                     size="small" 
@@ -4540,8 +4568,9 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     Hidden Students
                 </Button>
             </Box>
+            </Box>
 
-            <Box className="aims-tools" sx={{ display: 'flex', gap: { xs: 0.75, lg: 1.5 }, alignItems: 'center', flexWrap: 'wrap', mb: 2 }}>
+            <Box className="aims-tools" sx={{ display: 'flex', gap: { xs: 0.75, sm: 0.5, md: 0.75, lg: 1.5 }, alignItems: 'center', flexWrap: 'wrap', mb: { xs: 1, lg: 2 } }}>
                 <TextField
                     placeholder="Search name or phone…"
                     size="small"
@@ -4657,14 +4686,14 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                             firstScoreInputRef.current.select && firstScoreInputRef.current.select();
                         }
                     }}
-                    sx={{ ...winInputSx, minWidth: { xs: '100%', sm: 220 }, flex: { xs: '1 1 100%', sm: '0 1 240px' }, '& .MuiOutlinedInput-root': { ...winInputSx['& .MuiOutlinedInput-root'], height: 32 } }}
+                    sx={{ ...winInputSx, minWidth: { xs: '100%', sm: 100, lg: 220 }, flex: { xs: '1 1 100%', sm: '1 1 100px', lg: '0 1 240px' }, '& .MuiOutlinedInput-root': { ...winInputSx['& .MuiOutlinedInput-root'], height: 32 } }}
                 />
                 <Select
                     size="small"
                     value={examOptions.includes(viewExam) ? viewExam : 'latest'}
                     onChange={e => setViewExam(e.target.value)}
                     input={<OutlinedInput sx={{ height: 32, bgcolor: 'rgba(0,0,0,0.02)' }} />}
-                    sx={{ minWidth: { xs: 0, sm: 150 }, flex: { xs: '1 1 140px', sm: '0 0 auto' }, fontSize: 13 }}
+                    sx={{ minWidth: { xs: 0, sm: 120, lg: 150 }, flex: { xs: '1 1 140px', sm: '0 0 auto' }, fontSize: 13 }}
                 >
                     <MenuItem value="latest" sx={{ fontSize: 13 }}>Latest exam</MenuItem>
                     {examOptions.map(h => {
@@ -4728,28 +4757,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         Edit Exam Info
                     </Button>
                 )}
-                <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
-                    <Button size="small" onClick={() => setFilterTier('all')} sx={tierBtnSx(filterTier === 'all', '#475569')}>All · {counts.all}</Button>
-                    <Button size="small" onClick={() => setFilterTier('retest')} sx={tierBtnSx(filterTier === 'retest', '#DC2626')}>Retest · {counts.retest}</Button>
-                    <Button size="small" onClick={() => setFilterTier('average')} sx={tierBtnSx(filterTier === 'average', '#D97706')}>Average · {counts.average}</Button>
-                    <Button size="small" onClick={() => setFilterTier('excellent')} sx={tierBtnSx(filterTier === 'excellent', '#059669')}>Excellent · {counts.excellent}</Button>
-                    <Button size="small" onClick={() => setFilterTier('pending')} sx={tierBtnSx(filterTier === 'pending', '#94a3b8')}>Pending · {counts.pending}</Button>
-                    {counts.unsent > 0 && (
-                        <Button
-                            size="small"
-                            onClick={() => setFilterTier(filterTier === 'unsent' ? 'all' : 'unsent')}
-                            sx={{
-                                ...tierBtnSx(filterTier === 'unsent', '#d97706'),
-                                fontWeight: 800,
-                                border: filterTier === 'unsent' ? '1.5px solid #d97706' : '1px solid rgba(217,119,6,0.3)',
-                                bgcolor: filterTier === 'unsent' ? 'rgba(217,119,6,0.18)' : 'rgba(217,119,6,0.06)',
-                                color: '#b45309',
-                            }}
-                        >
-                            Unsent · {counts.unsent}
-                        </Button>
-                    )}
-                </Box>
+                {!halfScreen && tierButtons}
                 {isCurrentExamImprovement && (
                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, bgcolor: '#f1f5f9', p: 0.35, borderRadius: '6px' }}>
                         <Button
@@ -4780,7 +4788,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         </Button>
                     </Box>
                 )}
-                <Box sx={{ flex: 1, display: { xs: 'none', md: 'block' } }} />
+                <Box sx={{ flex: 1, display: { xs: 'none', lg: 'block' } }} />
                 <FormControlLabel
                     control={
                         <Checkbox
@@ -4968,12 +4976,12 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
             )}
 
             {/* Multiselect Batch Action Bar */}
-            {filteredStudents.length > 0 && (
+            {(filteredStudents.length > 0 || halfScreen) && (
                 <Box
                     sx={{
-                        mb: 2,
-                        p: 1.2,
-                        px: 2,
+                        mb: { xs: 1, lg: 2 },
+                        p: { xs: 0.75, lg: 1.2 },
+                        px: { xs: 1, lg: 2 },
                         bgcolor: selectedKeys.size > 0 ? '#eff6ff' : 'background.paper',
                         border: selectedKeys.size > 0 ? '1.5px solid #3b82f6' : '1px solid rgba(0,0,0,0.08)',
                         borderRadius: '10px',
@@ -4981,12 +4989,13 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                         alignItems: 'center',
                         justifyContent: 'space-between',
                         flexWrap: 'wrap',
-                        gap: 1.5,
+                        gap: { xs: 0.75, lg: 1.5 },
                         boxShadow: selectedKeys.size > 0 ? '0 2px 10px rgba(59,130,246,0.12)' : '0 1px 3px rgba(0,0,0,0.03)',
                         transition: 'all 0.15s ease'
                     }}
                 >
-                    <Box className="aims-tools" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+                    {halfScreen && tierButtons}
+                    <Box className="aims-tools" sx={{ display: 'flex', alignItems: 'center', gap: { xs: 1, lg: 1.5 }, flexWrap: 'wrap' }}>
                         <Box
                             onClick={handleSelectAll}
                             sx={{
@@ -5044,7 +5053,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     </Box>
 
                     {selectedKeys.size > 0 && (
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, ml: 'auto' }}>
                             <Button
                                 size="small"
                                 variant="contained"
@@ -5095,7 +5104,7 @@ window.ScoreViewer = function ScoreViewer({ files, onRefreshFiles }) {
                     </Typography>
                 </Box>
             ) : (
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(auto-fill, minmax(280px, 1fr))' }, gap: 1.5, width: '100%', minWidth: 0 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(auto-fill, minmax(250px, 1fr))', lg: 'repeat(auto-fill, minmax(280px, 1fr))' }, gap: { xs: 1, lg: 1.5 }, width: '100%', minWidth: 0 }}>
                     {filteredStudents.map((s, i) => {
                         const isThisActive = (adaptiveMode || adaptivePlusMode) && activeStudent && (`${activeStudent.file}::${activeStudent.rowIndex}` === `${s.file}::${s.rowIndex}`);
                         return (

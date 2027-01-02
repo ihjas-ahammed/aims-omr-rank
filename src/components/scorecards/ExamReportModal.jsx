@@ -265,7 +265,7 @@ function ExamReport({
             {/* Modal Body */}
             <DialogContent sx={{ p: { xs: 2, md: 3 }, overflowY: 'auto' }}>
                 {/* 4 Top Overview Cards Row */}
-                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', lg: 'repeat(4, 1fr)' }, gap: 2, mb: 3 }}>
+                <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: { xs: 1, lg: 2 }, mb: { xs: 1.5, lg: 3 } }}>
                     {/* Tile 1: Batch & Exam Subject Details */}
                     <Paper elevation={0} sx={{ p: 2, borderRadius: '12px', border: '1px solid rgba(0,0,0,0.08)', bgcolor: '#ffffff' }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.8 }}>
@@ -436,7 +436,7 @@ function ExamReport({
                         <Typography sx={{ fontSize: 13, color: '#64748b', mt: 0.5 }}>Try adjusting your tier filter or search keywords.</Typography>
                     </Paper>
                 ) : (
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 2 }}>
+                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' }, gap: { xs: 1, lg: 2 } }}>
                         {filteredStudents.map((st, idx) => {
                             const rankBg = st.rank === 1 ? '#f59e0b' : st.rank === 2 ? '#94a3b8' : st.rank === 3 ? '#d97706' : '#f1f5f9';
                             const rankColor = st.rank <= 3 ? '#ffffff' : '#475569';
