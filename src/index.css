@@ -106,6 +106,20 @@
   .aims-tabs .MuiTab-root:not(.Mui-selected) > .MuiTab-iconWrapper { margin: 0; }
 }
 
-/* Rise Up: bottom sheets slide in from below */
+/* Rise Up: Figtree for the page, Bricolage Grotesque for titles and figures. Questions keep the font of the phone, which has all signs. */
+.ru { font-family: 'Figtree Variable', system-ui, sans-serif; }
+.ru h1, .ru h2, .ru h3, .ru-fig { font-family: 'Bricolage Grotesque Variable', 'Figtree Variable', system-ui, sans-serif; letter-spacing: -.01em; }
+.ru-text { font-family: system-ui, Roboto, 'Segoe UI', sans-serif; letter-spacing: 0; }
+.ru-math mjx-container { margin: 0 !important; }
+@keyframes ru-tick { from { transform: scale(0) rotate(-20deg); } }
+@keyframes ru-prev { from { opacity: 0; transform: translateX(-28px); } }
+/* bottom sheets slide in from below */
 @keyframes ru-up { from { transform: translateY(100%); } }
 @keyframes ru-fade { from { opacity: 0; } }
+/* ... and its sign-in */
+@keyframes ru-grow { from { transform: scaleY(0); } }
+@keyframes ru-pop { from { opacity: 0; transform: translateY(28px) scale(.96); } }
+@keyframes ru-rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes ru-next { from { opacity: 0; transform: translateX(28px); } }
+@keyframes ru-shake { 25% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
+::view-transition-group(ru-me), ::view-transition-group(ru-logo) { animation-duration: .4s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }

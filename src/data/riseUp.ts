@@ -42,15 +42,15 @@ export interface StudentRecord {
   active?: Record<string, boolean>; // days with work, for the streak
 }
 
-export const SUBJECT: Record<string, { name: string; tag: string; bar: string }> = {
-  PHY: { name: 'Physics', tag: 'bg-blue-50 text-blue-800', bar: 'bg-blue-600' },
-  CHE: { name: 'Chemistry', tag: 'bg-violet-50 text-violet-800', bar: 'bg-violet-600' },
-  MAT: { name: 'Maths', tag: 'bg-amber-50 text-amber-900', bar: 'bg-amber-500' },
-  BOT: { name: 'Botany', tag: 'bg-green-50 text-green-800', bar: 'bg-green-600' },
-  ZOO: { name: 'Zoology', tag: 'bg-rose-50 text-rose-800', bar: 'bg-rose-600' },
-  CS: { name: 'Computer Science', tag: 'bg-cyan-50 text-cyan-900', bar: 'bg-cyan-600' },
-  ENG: { name: 'English', tag: 'bg-slate-100 text-slate-700', bar: 'bg-slate-500' },
-  LANG: { name: 'Second Language', tag: 'bg-slate-100 text-slate-700', bar: 'bg-slate-400' },
+export const SUBJECT: Record<string, { name: string; hex: string }> = {
+  PHY: { name: 'Physics', hex: '#1d5fd1' },
+  CHE: { name: 'Chemistry', hex: '#7a3fd0' },
+  MAT: { name: 'Maths', hex: '#b45309' },
+  BOT: { name: 'Botany', hex: '#2f7d32' },
+  ZOO: { name: 'Zoology', hex: '#c2255c' },
+  CS: { name: 'Computer Science', hex: '#0e7490' },
+  ENG: { name: 'English', hex: '#475569' },
+  LANG: { name: 'Second Language', hex: '#64748b' },
 };
 const SUBJECTS: Record<Stream, string[]> = {
   bio: ['PHY', 'CHE', 'MAT', 'BOT', 'ZOO', 'ENG'],

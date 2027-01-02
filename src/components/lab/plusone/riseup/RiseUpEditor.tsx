@@ -2,6 +2,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ClipboardPaste, Copy, ImagePlus, Loader2, Plus, RotateCcw, Save as SaveIcon, Trash2, X } from 'lucide-react';
 import { saturdayOf, showDate, Stream, STREAM_NAME, STREAMS, StudentRecord, SUBJECT, subjectsOf, WEEKS } from '../../../../data/riseUp';
+import { hasFormula } from '../../../../data/riseUpMath';
 import { builtInSet, fits, loadSet, marksOf, Metas, openDay, parseQuestions, Question, saveSet, setKey } from '../../../../services/riseUpService';
 import { CARD, INPUT, NAVY, QuestionText } from './parts';
 
@@ -112,9 +113,9 @@ export default function RiseUpEditor({ metas, students, onDirty }: { metas: Meta
         const right = results.filter((r) => r.a?.[q.id] === q.a).length;
         const on = edit === q.id;
         return (
-          <section key={q.id} id={`e-${q.id}`} className={`bg-white border rounded-2xl p-3 sm:p-4 ${faulty(q) && !on ? 'border-red-400' : on ? 'border-[#0b4a72]' : 'border-slate-200'}`}>
+          <section key={q.id} id={`e-${q.id}`} className={`bg-white border rounded-[20px] p-3 sm:p-4 ${faulty(q) && !on ? 'border-red-400' : on ? 'border-[#0b4a72]' : 'border-transparent'}`}>
             <div className="flex items-center gap-1 mb-2">
-              <span className="font-bold text-[#0b4a72] w-7 tabular-nums">{n + 1}</span>
+              <span className="ru-fig text-lg font-bold text-[#0b4a72] w-7">{n + 1}</span>
               <select aria-label={`Subject of question ${n + 1}`} value={q.s} onChange={(e) => set(q.id, { s: e.target.value })} className="h-8 px-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold">
                 <option value="">–</option>{[...new Set([...subjectsOf(stream), ...(q.s ? [q.s] : [])])].map((s) => <option key={s} value={s}>{SUBJECT[s]?.name || s}</option>)}
               </select>
@@ -128,6 +129,7 @@ export default function RiseUpEditor({ metas, students, onDirty }: { metas: Meta
             {on ? (
               <div className="space-y-2.5">
                 <textarea autoFocus rows={Math.max(2, q.q.split('\n').length)} value={q.q} onChange={(e) => set(q.id, { q: e.target.value })} aria-label="Question" placeholder="Question" className={AREA} />
+                {[q.q, ...q.o].some(hasFormula) && <div className="rounded-xl bg-[#f3f6f9] px-3 py-2 leading-relaxed"><QuestionText text={q.q} /><div className="mt-1 grid gap-x-4 gap-y-1 grid-cols-2 text-sm">{q.o.map((o, x) => o && <span key={x}>{LETTERS[x]}. <QuestionText text={o} /></span>)}</div></div>}
                 {q.img && <div className="relative w-fit"><img src={q.img} alt="" className="max-h-56 max-w-full rounded-lg border border-slate-200" /><button type="button" onClick={() => set(q.id, { img: undefined })} className="absolute top-1 right-1 w-8 h-8 grid place-items-center rounded-full bg-white border border-slate-300" aria-label="Remove picture"><X className="w-4 h-4" /></button></div>}
                 <div className="grid gap-2 sm:grid-cols-2">
                   {[0, 1, 2, 3].map((o) => (
@@ -144,7 +146,7 @@ export default function RiseUpEditor({ metas, students, onDirty }: { metas: Meta
                 <span className="block font-medium leading-relaxed"><QuestionText text={q.q || '–'} /></span>
                 {q.img && <img src={q.img} alt="" className="mt-2 max-h-40 max-w-full rounded-lg border border-slate-200" />}
                 <span className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-2 text-sm">
-                  {q.o.map((o, x) => o && <span key={x} className={x === q.a ? 'font-bold text-[#3c650c]' : 'text-slate-600'}>{LETTERS[x]}. <QuestionText text={o} /></span>)}
+                  {q.o.map((o, x) => o && <span key={x} className={x === q.a ? 'font-bold text-[#3c650c]' : 'text-slate-600'}>{LETTERS[x]}. <QuestionText text={o} question={q.q} /></span>)}
                 </span>
               </button>
             )}
