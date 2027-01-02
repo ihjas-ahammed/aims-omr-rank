@@ -4,12 +4,14 @@ import { ArrowLeft, Check, Download, Flame, History, Link2, Loader2, Search, Tra
 import {
   BATCHES, chapterDone, chaptersOf, minutesOf, percentOf, publicExams, showDate, showMinutes, Stats, statsOf, STREAM_NAME, STREAMS, StudentRecord, SUBJECT, subjectsOf, sundayOf, today, weekDone, WEEKS,
 } from '../../../../data/riseUp';
-import { Account, classList, cleanPhone, deleteStudent, editStudent, Metas, watchMetas, watchStudents } from '../../../../services/riseUpService';
+import { classList, deleteStudent, editStudent, Metas, Person, watchMetas, watchStudents } from '../../../../services/riseUpService';
 import { CARD, INPUT, NAVY, Ring } from './parts';
 import RiseUpEditor from './RiseUpEditor';
 
 type Line = { rec: StudentRecord; stats: Stats };
 const SORTS = [['late', 'Most pending'], ['percent', 'Most done'], ['name', 'Name'], ['time', 'Latest']] as const;
+/** The admission number, or nothing for a student who is not in the class list. */
+const number = (id: string) => (/^\d+$/.test(id) ? `${id}, ` : '');
 const ago = (iso?: string) => {
   if (!iso) return '–';
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -25,10 +27,10 @@ async function exportExcel(lines: Line[]) {
     rows.forEach((r) => s.addRow(r));
     s.columns.forEach((c, n) => { c.width = n === 1 ? 30 : 13; });
   };
-  const who = ({ rec }: Line) => [Number(rec.id), rec.name, rec.batch, STREAM_NAME[rec.stream]];
+  const who = ({ rec }: Line) => [Number(rec.id) || null, rec.name, rec.batch, STREAM_NAME[rec.stream]];
   const HEAD = ['Ad.No.', 'Name', 'Batch', 'Subject'];
-  sheet('Progress', [...HEAD, 'Phone', 'Chapters', 'Of', '%', 'Pending', 'Recalls', 'Recalls due', 'Streak', 'Minutes', 'Last change'],
-    lines.map((l) => [...who(l), l.rec.phone, l.stats.done, l.stats.chapters, l.stats.percent, l.stats.late.length, l.stats.recalls, l.stats.recallsDue, l.stats.streak, l.stats.minutes, l.rec.updatedAt ? new Date(l.rec.updatedAt).toLocaleString('en-GB') : '']));
+  sheet('Progress', [...HEAD, 'Chapters', 'Of', '%', 'Pending', 'Recalls', 'Recalls due', 'Streak', 'Minutes', 'Last change'],
+    lines.map((l) => [...who(l), l.stats.done, l.stats.chapters, l.stats.percent, l.stats.late.length, l.stats.recalls, l.stats.recallsDue, l.stats.streak, l.stats.minutes, l.rec.updatedAt ? new Date(l.rec.updatedAt).toLocaleString('en-GB') : '']));
   sheet('Practice', [...HEAD, ...WEEKS.flatMap((w) => [`W${w}`, `W${w} of`, `W${w} tries`])],
     lines.map((l) => [...who(l), ...WEEKS.flatMap((w) => { const p = l.rec.practice?.[`w${w}`]; return p ? [p.got, p.total, p.tries || 1] : [null, null, null]; })]));
   sheet('Weekly exam', [...HEAD, ...WEEKS.flatMap((w) => [`W${w}`, `W${w} of`])],
@@ -38,13 +40,13 @@ async function exportExcel(lines: Line[]) {
 
 function Student({ line, close }: { line: Line; close: () => void }) {
   const { rec, stats } = line;
-  const [d, setD] = useState({ name: rec.name, batch: rec.batch, stream: rec.stream, phone: rec.phone });
+  const [d, setD] = useState({ name: rec.name, batch: rec.batch, stream: rec.stream });
   const [note, setNote] = useState('');
-  const changed = d.name !== rec.name || d.batch !== rec.batch || d.stream !== rec.stream || d.phone !== rec.phone;
+  const changed = d.name !== rec.name || d.batch !== rec.batch || d.stream !== rec.stream;
   const save = async () => {
-    const phone = cleanPhone(d.phone);
-    if (!d.name.trim() || phone.length < 10) return setNote('Enter the name and a phone number with 10 digits');
-    try { await editStudent(rec.id, { ...d, name: d.name.trim().toUpperCase(), phone }); setD({ ...d, name: d.name.trim().toUpperCase(), phone }); setNote('Saved'); } catch { setNote('Not saved. No connection'); }
+    const name = d.name.trim().toUpperCase();
+    if (!name) return setNote('Enter the name');
+    try { await editStudent(rec.id, { ...d, name }); setD({ ...d, name }); setNote('Saved'); } catch { setNote('Not saved. No connection'); }
   };
   const remove = async () => {
     if (!window.confirm(`Delete ${rec.name} with all progress?`)) return;
@@ -57,7 +59,7 @@ function Student({ line, close }: { line: Line; close: () => void }) {
       <div role="dialog" aria-label={rec.name} className="bg-slate-100 w-full max-w-2xl h-full overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className={`bg-white border-b border-slate-200 p-4 flex items-center gap-4 sticky top-0 z-10`}>
           <Ring value={stats.percent} size={56} />
-          <div className="min-w-0 flex-1"><h2 className="font-bold text-lg truncate">{rec.name}</h2><div className="text-sm text-slate-600">{rec.id}, {rec.batch}, {STREAM_NAME[rec.stream]}</div></div>
+          <div className="min-w-0 flex-1"><h2 className="font-bold text-lg truncate">{rec.name}</h2><div className="text-sm text-slate-600">{number(rec.id)}{rec.batch}, {STREAM_NAME[rec.stream]}</div></div>
           <button type="button" onClick={close} className="w-10 h-10 grid place-items-center rounded-lg hover:bg-slate-100" aria-label="Close"><X className="w-5 h-5" /></button>
         </div>
         <div className="p-3 sm:p-4 space-y-3">
@@ -81,7 +83,6 @@ function Student({ line, close }: { line: Line; close: () => void }) {
           {(rec.place || rec.goal || rec.passion) && <section className={`${CARD} p-4 text-sm space-y-1`}>{([['Place', rec.place], ['Goal', rec.goal], ['Passion', rec.passion]] as const).map(([k, v]) => v && <div key={k}><span className="font-semibold">{k}: </span>{v}</div>)}</section>}
           <section className={`${CARD} p-4 grid grid-cols-2 gap-2`}>
             <input aria-label="Name" className={`${INPUT} !h-10 col-span-2`} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} />
-            <input aria-label="Phone number" className={`${INPUT} !h-10 col-span-2`} value={d.phone} onChange={(e) => setD({ ...d, phone: e.target.value })} />
             <select aria-label="Batch" className={select} value={d.batch} onChange={(e) => setD({ ...d, batch: e.target.value })}>{BATCHES.map((b) => <option key={b}>{b}</option>)}</select>
             <select aria-label="Subject" className={select} value={d.stream} onChange={(e) => setD({ ...d, stream: e.target.value as any })}>{STREAMS.map((s) => <option key={s} value={s}>{STREAM_NAME[s]}</option>)}</select>
             <div className="col-span-2 flex items-center gap-2"><button type="button" onClick={remove} className="h-10 px-3 rounded-xl text-red-700 font-semibold text-sm inline-flex items-center gap-1.5 hover:bg-red-50"><Trash2 className="w-4 h-4" />Delete</button><span role="status" className="text-sm font-semibold text-slate-600 ml-auto">{note}</span><button type="button" disabled={!changed} onClick={save} className={`h-10 px-5 rounded-xl ${NAVY} text-white font-semibold text-sm disabled:opacity-40`}>Save</button></div>
@@ -100,7 +101,7 @@ export default function RiseUpAdmin({ onBack, onOctober }: { onBack: () => void;
   const [students, setStudents] = useState<StudentRecord[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [metas, setMetas] = useState<Metas>({});
-  const [people, setPeople] = useState<Account[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
   const [batch, setBatch] = useState('');
   const [stream, setStream] = useState('');
   const [find, setFind] = useState('');
@@ -125,8 +126,8 @@ export default function RiseUpAdmin({ onBack, onOctober }: { onBack: () => void;
 
   const lines = useMemo<Line[]>(() => (students || []).map((rec) => ({ rec, stats: statsOf(rec) })), [students]);
   const word = find.trim().toUpperCase();
-  const hit = (p: { id: string; name: string; batch: string }, phone = '') => (!batch || p.batch === batch) && (!word || p.name.includes(word) || p.id.includes(word) || phone.includes(word));
-  const shown = useMemo(() => lines.filter(({ rec }) => hit(rec, rec.phone) && (!stream || rec.stream === stream)).sort((a, b) => ({
+  const hit = (p: { id: string; name: string; batch: string }) => (!batch || p.batch === batch) && (!word || p.name.includes(word) || p.id.includes(word));
+  const shown = useMemo(() => lines.filter(({ rec }) => hit(rec) && (!stream || rec.stream === stream)).sort((a, b) => ({
     late: b.stats.late.length - a.stats.late.length, percent: b.stats.percent - a.stats.percent, name: 0, time: (b.rec.updatedAt || '').localeCompare(a.rec.updatedAt || ''),
   }[sort] || a.rec.name.localeCompare(b.rec.name))), [lines, batch, stream, word, sort]);
   const missing = useMemo(() => { const have = new Set((students || []).map((s) => s.id)); return people.filter((p) => !have.has(p.id) && hit(p)).sort((a, b) => a.batch.localeCompare(b.batch) || a.name.localeCompare(b.name)); }, [people, students, batch, word]);
@@ -175,7 +176,7 @@ export default function RiseUpAdmin({ onBack, onOctober }: { onBack: () => void;
               <div className="divide-y divide-slate-100">
                 {shown.map(({ rec, stats }) => (
                   <button key={rec.id} type="button" onClick={() => setOpenId(rec.id)} className="w-full text-left px-3 md:px-4 py-2.5 hover:bg-slate-50 md:grid md:grid-cols-[minmax(0,1fr)_150px_84px_84px_64px_repeat(6,40px)_56px] md:gap-2 md:items-center md:text-center text-sm tabular-nums">
-                    <span className="flex md:block items-baseline gap-2 md:text-left min-w-0"><span className="font-semibold truncate md:block">{rec.name}</span><span className="text-xs text-slate-500 shrink-0 ml-auto md:ml-0">{rec.id}, {rec.batch}, {rec.stream === 'cs' ? 'CS' : 'Bio'}</span></span>
+                    <span className="flex md:block items-baseline gap-2 md:text-left min-w-0"><span className="font-semibold truncate md:block">{rec.name}</span><span className="text-xs text-slate-500 shrink-0 ml-auto md:ml-0">{number(rec.id)}{rec.batch}, {rec.stream === 'cs' ? 'CS' : 'Bio'}</span></span>
                     <span className="flex items-center gap-2 mt-1.5 md:mt-0"><span className="h-2 flex-1 rounded-full bg-slate-100 overflow-hidden"><span className="block h-full bg-[#5a9216] rounded-full" style={{ width: `${stats.percent}%` }} /></span><span className="w-12 text-right font-semibold">{stats.done}/{stats.chapters}</span></span>
                     <span className="hidden md:block"><span className={stats.late.length ? 'font-bold text-red-700' : 'text-slate-500'}>{stats.late.length}</span></span>
                     <span className="hidden md:block">{stats.recalls}/{stats.recallsDue}</span>

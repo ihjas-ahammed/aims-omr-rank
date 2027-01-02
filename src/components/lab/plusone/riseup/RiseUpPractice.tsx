@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, Grid3X3, Loader2, Lock, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Grid3X3, Loader2, Lock, RotateCcw, X } from 'lucide-react';
 import { Attempt, showDate, StudentRecord, SUBJECT, today, WEEKS } from '../../../../data/riseUp';
 import { draftOf, fits, keepDraft, loadSet, mark, Metas, openDay, practicePatch, Question, setKey } from '../../../../services/riseUpService';
-import { CARD, NAVY, QuestionText, Save } from './parts';
+import { CARD, NAVY, PRIMARY, QuestionText, Save, Sheet } from './parts';
 
 const LETTERS = 'ABCD';
 const bubble = (state: 'off' | 'on' | 'right' | 'wrong') =>
@@ -12,6 +12,12 @@ const bubble = (state: 'off' | 'on' | 'right' | 'wrong') =>
     right: 'border-[#4d7f10] bg-[#4d7f10] text-white',
     wrong: 'border-red-600 bg-red-600 text-white',
   }[state]}`;
+const WIDE = '(min-width: 1024px)';
+function useWide() {
+  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+  useEffect(() => { const m = matchMedia(WIDE), tell = () => setWide(m.matches); m.addEventListener('change', tell); return () => m.removeEventListener('change', tell); }, []);
+  return wide;
+}
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
 export function PracticeList({ rec, metas, open }: { rec: StudentRecord; metas: Metas; open: (week: number) => void }) {
@@ -26,13 +32,13 @@ export function PracticeList({ rec, metas, open }: { rec: StudentRecord; metas: 
         return (
           <button
             key={week} type="button" disabled={closed} onClick={() => open(week)}
-            className={`${CARD} p-4 flex items-center gap-4 text-left ${closed ? '' : 'hover:border-[#0b4a72]'}`}
+            className={`${CARD} px-4 h-20 flex items-center gap-3.5 text-left ${closed ? '' : 'active:bg-slate-50'}`}
           >
-            <span className={`w-14 h-14 rounded-xl grid place-items-center shrink-0 ${closed ? 'bg-slate-100 text-slate-500' : `${NAVY} text-white`}`}>
-              {closed ? <Lock className="w-5 h-5" /> : <span className="text-center leading-none"><span className="block text-[10px] font-semibold mb-1">WEEK</span><span className="text-xl font-bold">{week}</span></span>}
+            <span className={`w-12 h-12 rounded-full grid place-items-center shrink-0 text-lg font-bold ${closed ? 'bg-slate-100 text-slate-500' : done ? 'bg-[#5a9216] text-white' : `${NAVY} text-white`}`}>
+              {closed ? <Lock className="w-5 h-5" /> : week}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block font-bold text-slate-900">{closed ? `Week ${week}` : 'Mixed practice'}</span>
+              <span className="block font-bold text-slate-900">Week {week}</span>
               <span className="block text-sm text-slate-500">{closed ? showDate(day, { weekday: 'short', day: 'numeric', month: 'short' }) : `${metas[key]?.n ?? 30} questions`}</span>
             </span>
             {done && <span className="text-right shrink-0"><span className="block text-xl font-bold tabular-nums text-slate-900">{done.got}</span><span className="block text-xs text-slate-500 tabular-nums">of {done.total}</span></span>}
@@ -74,6 +80,8 @@ export default function RiseUpPractice({ rec, week, metas, save, close }: { rec:
   const [again, setAgain] = useState(() => Object.keys(draftOf(rec.id, key).a).length > 0);
   const [onlyWrong, setOnlyWrong] = useState(false);
   const [sheet, setSheet] = useState(false);
+  const [at, setAt] = useState(0); // the question on the screen of a phone
+  const wide = useWide();
   const sec = useRef(draftOf(rec.id, key).sec);
   const [, tick] = useState(0);
   const cards = useRef<Record<number, HTMLElement | null>>({});
@@ -100,29 +108,32 @@ export default function RiseUpPractice({ rec, week, metas, save, close }: { rec:
     setA(next);
     keepDraft(rec.id, key, { a: next, sec: sec.current });
   };
-  const go = (n: number) => { setSheet(false); setOnlyWrong(false); setTimeout(() => cards.current[n]?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); };
+  const go = (n: number) => { setSheet(false); setOnlyWrong(false); setAt(n); if (!wide && !shown) return; setTimeout(() => cards.current[n]?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30); };
   const submit = () => {
     if (!list || !count) return;
     if (count < list.length && !window.confirm(`${list.length - count} not answered. Submit?`)) return;
     const mine = Object.fromEntries(list.filter((q) => a[q.id] !== undefined).map((q) => [q.id, a[q.id]]));
     save(practicePatch(rec, week, list, mine, sec.current, meta));
     keepDraft(rec.id, key, null);
-    setA({}); sec.current = 0; setAgain(false); setSheet(false);
+    setA({}); sec.current = 0; setAgain(false); setSheet(false); setAt(0);
     window.scrollTo({ top: 0 });
   };
-  const restart = () => { setA({}); sec.current = 0; setAgain(true); setOnlyWrong(false); window.scrollTo({ top: 0 }); };
+  const restart = () => { setAt(0); setA({}); sec.current = 0; setAgain(true); setOnlyWrong(false); window.scrollTo({ top: 0 }); };
 
-  const rows = (list || []).map((q, n) => ({ q, n })).filter(({ q }) => !onlyWrong || answers[q.id] !== q.a);
+  const single = !wide && !shown; // a phone shows one question at a time, and all of them afterwards
+  const last = !!list && at >= list.length - 1;
+  const rows = (list || []).map((q, n) => ({ q, n })).filter(({ q, n }) => (single ? n === at : !onlyWrong || answers[q.id] !== q.a));
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 pb-24 lg:pb-10">
+    <div className={`min-h-dvh text-slate-900 pb-28 lg:pb-10 touch-manipulation ${single ? 'bg-white' : 'bg-slate-100'}`}>
       <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
         <div className="max-w-6xl mx-auto h-14 px-3 flex items-center gap-2">
-          <button type="button" onClick={close} className="w-10 h-10 grid place-items-center rounded-lg hover:bg-slate-100" aria-label="Back"><ArrowLeft className="w-5 h-5" /></button>
-          <h1 className="font-bold text-[#0b4a72] flex-1 truncate">Week {week} practice</h1>
+          <button type="button" onClick={close} className="w-11 h-11 -ml-1 grid place-items-center rounded-full hover:bg-slate-100" aria-label="Back"><ArrowLeft className="w-5 h-5" /></button>
+          <h1 className="font-bold text-[#0b4a72] flex-1 truncate">Week {week}{single && list && <span className="ml-2 font-semibold text-slate-500 tabular-nums">{at + 1} / {list.length}</span>}</h1>
           {list && !shown && <span className="text-sm font-semibold tabular-nums">{clock(sec.current)}</span>}
           {shown && <button type="button" onClick={restart} className="h-9 px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-sm font-semibold inline-flex items-center gap-1.5"><RotateCcw className="w-4 h-4" />Try again</button>}
         </div>
+        {list && !shown && <div role="progressbar" aria-label="Answered" aria-valuemin={0} aria-valuemax={list.length} aria-valuenow={count} className="h-1.5 bg-slate-100"><div className="h-full bg-[#8cc63f] origin-left transition-transform duration-200 motion-reduce:transition-none" style={{ transform: `scaleX(${count / list.length})` }} /></div>}
       </header>
 
       {!list && <div className="grid place-items-center py-32 text-slate-500">{failed
@@ -133,26 +144,26 @@ export default function RiseUpPractice({ rec, week, metas, save, close }: { rec:
         <div className="max-w-6xl mx-auto p-3 sm:p-4 lg:grid lg:grid-cols-[minmax(0,1fr)_368px] lg:gap-4 lg:items-start">
           <main className="space-y-3 min-w-0">
             {score && (
-              <section className={`${CARD} p-4 sm:p-5 flex flex-wrap items-center gap-x-6 gap-y-3`}>
-                <div><span className="text-4xl font-bold tabular-nums">{score.got}</span><span className="text-slate-500 font-semibold"> / {score.total}</span></div>
-                <div className="flex gap-4 text-sm font-semibold">
+              <section className={`${CARD} p-3.5 sm:p-5 flex items-center gap-x-3 sm:gap-x-6`}>
+                <div className="whitespace-nowrap"><span className="text-3xl sm:text-4xl font-bold tabular-nums">{score.got}</span><span className="text-slate-500 font-semibold"> / {score.total}</span></div>
+                <div className="flex flex-wrap gap-x-2.5 sm:gap-x-4 text-[13px] sm:text-sm font-semibold">
                   <span className="text-[#3c650c]">{score.right} right</span>
                   <span className="text-red-700">{score.wrong} wrong</span>
                   <span className="text-slate-500">{list.length - score.right - score.wrong} blank</span>
                 </div>
-                <button type="button" aria-pressed={onlyWrong} onClick={() => setOnlyWrong(!onlyWrong)} className={`ml-auto h-9 px-3 rounded-lg border text-sm font-semibold ${onlyWrong ? `${NAVY} text-white border-transparent` : 'border-slate-300 bg-white'}`}>Mistakes</button>
+                <button type="button" aria-pressed={onlyWrong} onClick={() => setOnlyWrong(!onlyWrong)} className={`ml-auto h-11 px-3 rounded-xl border text-sm font-semibold ${onlyWrong ? `${NAVY} text-white border-transparent` : 'border-slate-300 bg-white'}`}>Mistakes</button>
               </section>
             )}
-            {rows.map(({ q, n }, at) => (
+            {rows.map(({ q, n }, i) => (
               <React.Fragment key={q.id}>
-                {(at === 0 || rows[at - 1].q.s !== q.s) && SUBJECT[q.s] && <h2 className="pt-2 px-1 text-sm font-bold text-[#0b4a72]">{SUBJECT[q.s].name}</h2>}
-                <section ref={(el) => { cards.current[n] = el; }} className={`${CARD} p-3.5 sm:p-4 scroll-mt-16`}>
+                {(i === 0 || rows[i - 1].q.s !== q.s) && SUBJECT[q.s] && <h2 className={`pt-1 px-1 text-sm font-bold text-[#0b4a72] ${single ? 'w-full max-w-2xl mx-auto' : ''}`}>{SUBJECT[q.s].name}</h2>}
+                <section ref={(el) => { cards.current[n] = el; }} className={single ? 'px-1 w-full max-w-2xl mx-auto' : `${CARD} p-3.5 sm:p-4 scroll-mt-16`}>
                   <div className="flex gap-2.5">
-                    <span className="font-bold text-[#0b4a72] tabular-nums w-6 shrink-0">{n + 1}</span>
-                    <div className="min-w-0 flex-1 font-medium leading-relaxed"><QuestionText text={q.q} /></div>
+                    {!single && <span className="font-bold text-[#0b4a72] tabular-nums w-6 shrink-0">{n + 1}</span>}
+                    <div className={`min-w-0 flex-1 leading-relaxed ${single ? 'text-lg font-semibold' : 'font-medium'}`}><QuestionText text={q.q} /></div>
                   </div>
                   {q.img && <img src={q.img} alt="" className="mt-3 max-h-80 max-w-full rounded-lg border border-slate-200 mx-auto" />}
-                  <div className={`mt-3 grid gap-2 sm:grid-cols-2 ${q.o.every((o) => o.length <= 11) ? 'grid-cols-2' : ''}`}>
+                  <div className={single ? 'mt-5 grid gap-2.5' : `mt-3 grid gap-2 sm:grid-cols-2 ${q.o.every((o) => o.length <= 11) ? 'grid-cols-2' : ''}`}>
                     {q.o.map((text, o) => {
                       if (!text) return null;
                       const mine = answers[q.id] === o;
@@ -161,7 +172,7 @@ export default function RiseUpPractice({ rec, week, metas, save, close }: { rec:
                       return (
                         <button
                           key={o} type="button" disabled={shown} aria-pressed={mine} onClick={() => pick(q, o)}
-                          className={`min-h-12 px-2.5 py-2 rounded-xl border flex items-center gap-3 text-left text-[15px] ${right ? 'bg-[#eef6e2] border-[#a9cf7c]' : shown && mine ? 'bg-red-50 border-red-300' : mine ? 'bg-[#e6eff6] border-[#0b4a72]' : 'border-slate-200'}`}
+                          className={`${single ? 'min-h-[60px] px-3.5 text-base border-2 active:bg-slate-50' : 'min-h-12 px-2.5 text-[15px] border'} py-2 rounded-2xl flex items-center gap-3 text-left ${right ? 'bg-[#eef6e2] border-[#a9cf7c]' : shown && mine ? 'bg-red-50 border-red-300' : mine ? 'bg-[#e6eff6] border-[#0b4a72]' : 'border-slate-200'}`}
                         >
                           <span className={`w-8 h-8 text-sm shrink-0 ${bubble(state)}`}>{LETTERS[o]}</span>
                           <QuestionText text={text} className="min-w-0 flex-1 break-words" />
@@ -183,18 +194,19 @@ export default function RiseUpPractice({ rec, week, metas, save, close }: { rec:
           </aside>
 
           <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 p-3 pb-[max(12px,env(safe-area-inset-bottom))] flex gap-2">
-            <button type="button" onClick={() => setSheet(true)} className="h-11 px-4 rounded-xl border border-slate-300 font-semibold inline-flex items-center gap-2"><Grid3X3 className="w-4 h-4" />OMR</button>
-            {shown
-              ? <button type="button" onClick={close} className={`flex-1 h-11 rounded-xl ${NAVY} text-white font-semibold`}>Done</button>
-              : <button type="button" disabled={!count} onClick={submit} className={`flex-1 h-11 rounded-xl ${NAVY} text-white font-semibold disabled:opacity-40`}>Submit {count} / {list.length}</button>}
+            <button type="button" onClick={() => setSheet(true)} className="h-12 px-4 rounded-xl bg-slate-100 font-semibold inline-flex items-center gap-2"><Grid3X3 className="w-5 h-5" />OMR</button>
+            {shown ? <button type="button" onClick={close} className={`flex-1 ${PRIMARY}`}>Done</button> : <>
+              <button type="button" disabled={at === 0} onClick={() => setAt(at - 1)} className="w-12 h-12 rounded-xl bg-slate-100 grid place-items-center disabled:opacity-40" aria-label="Previous question"><ArrowLeft className="w-5 h-5" /></button>
+              {last
+                ? <button type="button" disabled={!count} onClick={submit} className={`flex-1 ${PRIMARY}`}>Submit {count} / {list.length}</button>
+                : <button type="button" onClick={() => setAt(at + 1)} className={`flex-1 inline-flex items-center justify-center gap-2 ${PRIMARY}`}>Next<ArrowRight className="w-5 h-5" /></button>}
+            </>}
           </div>
-          {sheet && (
-            <div className="lg:hidden fixed inset-0 z-50 bg-slate-900/50 flex items-end" onClick={() => setSheet(false)}>
-              <div role="dialog" aria-label="OMR sheet" className="bg-white w-full max-h-[85vh] overflow-y-auto rounded-t-3xl p-4 pb-8" onClick={(e) => e.stopPropagation()}>
-                <div className="flex justify-end"><button type="button" onClick={() => setSheet(false)} className="w-10 h-10 grid place-items-center" aria-label="Close"><X className="w-5 h-5" /></button></div>
-                <div className="max-w-md mx-auto"><OmrSheet list={list} a={answers} shown={shown} pick={pick} go={go} /></div>
-              </div>
-            </div>
+          {sheet && !wide && (
+            <Sheet title="OMR" close={() => setSheet(false)}>
+              <div className="max-w-md mx-auto"><OmrSheet list={list} a={answers} shown={shown} pick={pick} go={go} /></div>
+              {!shown && <button type="button" disabled={!count} onClick={submit} className={`mt-4 w-full ${PRIMARY}`}>Submit {count} / {list.length}</button>}
+            </Sheet>
           )}
         </div>
       )}

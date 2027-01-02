@@ -105,3 +105,7 @@
   .aims-tabs .MuiTab-root:not(.Mui-selected) { font-size: 0; }
   .aims-tabs .MuiTab-root:not(.Mui-selected) > .MuiTab-iconWrapper { margin: 0; }
 }
+
+/* Rise Up: bottom sheets slide in from below */
+@keyframes ru-up { from { transform: translateY(100%); } }
+@keyframes ru-fade { from { opacity: 0; } }

@@ -23,11 +23,10 @@ export interface Score { got?: number; total?: number; sub?: string }
 export interface Attempt { a: Record<string, number>; got: number; right: number; wrong: number; total: number; at: string; sec?: number }
 export interface PracticeResult extends Attempt { tries?: number; last?: Attempt }
 export interface StudentRecord {
-  id: string; // admission number
+  id: string; // admission number; n_A1_NAME for a student who is not in the class list
   name: string;
   batch: string;
   stream: Stream;
-  phone: string;
   place?: string;
   goal?: string;
   passion?: string;
@@ -90,6 +89,12 @@ export const planOf = (stream: Stream) => PLAN[stream];
 export const START = PLAN.bio[0].d;
 export const WEEKS = [1, 2, 3, 4, 5, 6];
 export const daysOfWeek = (stream: Stream, week: number) => PLAN[stream].slice((week - 1) * 7, week * 7);
+/** The seven days around a date; before the start the first week, after the end the last one. */
+export const weekAround = (stream: Stream, iso: string) => {
+  const at = Math.floor(daysBetween(START, iso) / 7) * 7;
+  const from = Math.min(Math.max(0, at), Math.floor((PLAN[stream].length - 1) / 7) * 7);
+  return PLAN[stream].slice(from, from + 7);
+};
 export const weekOf = (iso: string) => Math.min(6, Math.max(1, Math.floor(daysBetween(START, iso) / 7) + 1));
 export const saturdayOf = (week: number) => PLAN.bio[(week - 1) * 7 + 5].d;
 export const sundayOf = (week: number) => PLAN.bio[(week - 1) * 7 + 6].d;
@@ -170,6 +175,17 @@ export function statsOf(rec: StudentRecord, now = today()): Stats {
     chapters: all.length, done, percent: Math.round((done / all.length) * 100), late, lateRecalls, recalls, recallsDue,
     streak: streakOf(rec, now), minutes: Object.values(rec.rows || {}).reduce((n, r) => n + (Number(r?.min) || 0), 0), todayDone, todayAll,
   };
+}
+
+/** How far one day is: all of its chapters, recalls and its own row. */
+export function dayDone(rec: StudentRecord, day: Day) {
+  const stream = asStream(rec.stream);
+  const marks = [
+    ...(day.i || []).map((i) => !!rec.rows?.[i.id]?.done),
+    ...(day.r || []).map((c) => !!rec.recalls?.[c]?.[recallSlot(stream, day.d, c)]),
+    ...(['mixed', 'model', 'final', 'full'].includes(day.k) ? [!!rec.rows?.[rowOfDay(day)]?.done] : []),
+  ];
+  return { done: marks.filter(Boolean).length, all: marks.length };
 }
 
 /** Days in a row with work. Today counts when there is work already; without it the row is not broken yet. */

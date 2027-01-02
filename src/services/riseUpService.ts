@@ -24,7 +24,6 @@ const late = <T,>(work: Promise<T>, ms = 15000): Promise<T> =>
   Promise.race([work, new Promise<T>((_, no) => setTimeout(() => no(new Error('No connection')), ms))]);
 
 export type Patch = Record<string, unknown>;
-export const cleanPhone = (raw: string) => (raw || '').replace(/\D/g, '').slice(-10);
 export const cleanId = (raw: string) => (raw || '').replace(/\D/g, '').replace(/^0+/, '');
 
 /** A copy of the record with the changes; null removes a value. */
@@ -109,14 +108,53 @@ export async function findRecord(id: string): Promise<StudentRecord | null> {
   return value?.name ? { ...value, id } : null;
 }
 
-/** Name and batch of an admission number, from the attendance list. */
-export async function findInClassList(id: string): Promise<{ name: string; batch: string } | null> {
-  if (!rtdb) return null;
-  try {
-    const at = `attendance/users/${id}`;
-    const [name, batch] = await late(Promise.all([get(ref(rtdb, `${at}/name`)), get(ref(rtdb, `${at}/department`))]), 6000);
-    return name.val() ? { name: String(name.val()).trim().toUpperCase(), batch: String(batch.val() || '').trim().toUpperCase() } : null;
-  } catch { return null; }
+// ---------- sign in by batch and name
+export interface Person { id: string; name: string; batch: string }
+let people: Promise<Person[]> | null = null;
+/** Students of the batches, from the attendance list. */
+export function classList(batches: string[]): Promise<Person[]> {
+  if (!rtdb) return Promise.reject(new Error('No connection'));
+  people ||= late(get(ref(rtdb, 'attendance/users')), 20000).then((snap) => (Object.entries(snap.val() || {}) as [string, any][])
+    .filter(([, u]) => u && u.name && u.enabled !== 0)
+    .map(([key, u]) => ({ id: cleanId(String(u.enroll_number || key)), name: String(u.name).trim().toUpperCase(), batch: String(u.department || '').trim().toUpperCase() })));
+  people.catch(() => { people = null; });
+  return people.then((all) => all.filter((p) => p.id && batches.includes(p.batch)));
+}
+
+const words = (name: string) => name.toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(Boolean);
+// MUHAMMED, MOHAMED and MUHAMMAD sound the same: no doubled letters, one letter for similar vowels, no H.
+const sound = (name: string) => words(name).join('').replace(/PH/g, 'F').replace(/H/g, '').replace(/[OU]+/g, 'U').replace(/[EIY]+/g, 'I').replace(/(.)\1+/g, '$1');
+const pairs = (t: string) => Array.from({ length: Math.max(0, t.length - 1) }, (_, n) => t.slice(n, n + 2));
+const alike = (a: string, b: string) => {
+  const x = pairs(sound(a)), y = pairs(sound(b));
+  const left = [...y];
+  const same = x.filter((p) => { const at = left.indexOf(p); if (at < 0) return false; left.splice(at, 1); return true; }).length;
+  return x.length + y.length ? (2 * same) / (x.length + y.length) : 0;
+};
+/** Names that begin like the typed words; when there are none, the ones that sound most like it. */
+export function findNames(list: Person[], typed: string): { found: Person[]; exact: boolean } {
+  const parts = words(typed);
+  if (parts.join('').length < 2) return { found: [], exact: true };
+  const hits = list.filter((p) => { const w = words(p.name); return parts.every((t) => w.some((x) => x.startsWith(t))); });
+  if (hits.length) return { found: hits.sort((a, b) => Number(words(b.name)[0].startsWith(parts[0])) - Number(words(a.name)[0].startsWith(parts[0])) || a.name.localeCompare(b.name)), exact: true };
+  const near = list.map((p) => ({ p, k: alike(p.name, typed) })).filter((x) => x.k >= 0.45).sort((a, b) => b.k - a.k).slice(0, 4);
+  return { found: near.map((x) => x.p), exact: false };
+}
+/** A student who is not in the class list yet. */
+export const unlisted = (name: string, batch: string): Person => ({ id: `n_${batch}_${words(name).join('_')}`, name: words(name).join(' '), batch });
+
+/** Opens the record of a student. Without a record and without a subject the answer is null: ask for the subject. */
+export async function signIn(person: Person, stream?: Stream): Promise<StudentRecord | null> {
+  const found = await findRecord(person.id);
+  if (!found && !stream) return null;
+  let rec: StudentRecord;
+  if (!found) rec = change({ id: person.id } as StudentRecord, { name: person.name, batch: person.batch, stream, createdAt: new Date().toISOString() });
+  else {
+    openAccount(found);
+    rec = found.batch !== person.batch || found.name !== person.name ? change(found, { name: person.name, batch: person.batch }) : found;
+  }
+  openAccount(rec);
+  return rec;
 }
 
 // ---------- practice sets
@@ -177,15 +215,6 @@ export function watchStudents(tell: (all: StudentRecord[]) => void, failed: () =
     const all = snap.val() || {};
     tell(Object.entries<any>(all).filter(([, v]) => v?.name).map(([id, v]) => ({ ...v, id, stream: asStream(v.stream) })));
   }, failed);
-}
-
-/** Plus One students of the attendance list: admission number, name, batch. */
-export async function classList(batches: string[]): Promise<Account[]> {
-  if (!rtdb) return [];
-  const raw = (await late(get(ref(rtdb, 'attendance/users')), 30000)).val() || {};
-  return (Object.entries(raw) as [string, any][])
-    .filter(([, u]) => u && u.name && u.enabled !== 0 && batches.includes(String(u.department || '').trim().toUpperCase()))
-    .map(([key, u]) => ({ id: cleanId(String(u.enroll_number || key)), name: String(u.name).trim().toUpperCase(), batch: String(u.department).trim().toUpperCase() }));
 }
 
 const adminUpdate = (patch: Patch) => {
