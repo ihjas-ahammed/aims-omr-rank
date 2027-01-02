@@ -97,7 +97,7 @@ export default function PlusOneStudyProgressAdmin({ onBack, hideBack = false }: 
   };
 
   const handleCopyFormLink = () => {
-    const url = `${window.location.origin}/form/progress/plusone`;
+    const url = `${window.location.origin}/form/progress/plusone/october`;
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -202,7 +202,7 @@ export default function PlusOneStudyProgressAdmin({ onBack, hideBack = false }: 
             </button>
 
             <a
-              href="/form/progress/plusone"
+              href="/form/progress/plusone/october"
               target="_blank"
               rel="noreferrer"
               className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition-colors cursor-pointer"

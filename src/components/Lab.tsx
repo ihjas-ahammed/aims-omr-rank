@@ -43,7 +43,7 @@ const GROUPS: { name: string; pages: Page[] }[] = [
       { title: 'Course progress', about: 'Chapters taught, discussed and revised', icon: BookOpen, view: 'lab-course-progress', words: 'tcr' },
       { title: "Teacher's log", about: 'Chapters taught in each batch', icon: ClipboardList, view: 'teacher-log-form', admin: 'teacher-log-admin' },
       { title: 'Student progress', about: 'Chapter log that students fill in', icon: ClipboardList, view: 'study-progress-form', admin: 'study-progress-admin' },
-      { title: 'Plus One progress', about: 'Study planner for A1 and A2', icon: GraduationCap, view: 'plusone-progress-form', admin: 'plusone-progress-admin', words: '+1 class 11' },
+      { title: 'Plus One progress', about: 'Rise Up study plan and weekly practice', icon: GraduationCap, view: 'plusone-progress-form', admin: 'plusone-progress-admin', words: '+1 class 11 rise up omr' },
       { title: 'Improvement progress', about: 'Improvement students and their subjects', icon: Moon, view: 'improvement-form', admin: 'lab-improvement-responses' },
       { title: 'Class 10 Term 1 marks', about: 'Marks form for INSPIRE Cheekkode', icon: GraduationCap, view: 'class10-term1-form', admin: 'class10-term1-admin', words: 'sslc' },
       { title: 'Semester 5 Maths', about: 'BSc Mathematics tracker', icon: Calculator, view: 'sem5-progress-mathematics', words: 'fyugp university' },

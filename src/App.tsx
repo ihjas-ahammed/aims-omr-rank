@@ -24,6 +24,8 @@ const TeacherLogAdmin = lazy(() => import('./components/lab/teacher-log/TeacherL
 const Sem5StudyProgressForm = lazy(() => import('./components/lab/sem5-progress').then((m) => ({ default: m.Sem5StudyProgressForm })));
 const Class10Term1Form = lazy(() => import('./components/lab/class10-term1').then((m) => ({ default: m.Class10Term1Form })));
 const Class10Term1Admin = lazy(() => import('./components/lab/class10-term1').then((m) => ({ default: m.Class10Term1Admin })));
+const RiseUpForm = lazy(() => import('./components/lab/plusone/riseup/RiseUpForm'));
+const RiseUpAdmin = lazy(() => import('./components/lab/plusone/riseup/RiseUpAdmin'));
 const PlusOneStudyProgressForm = lazy(() => import('./components/lab/plusone/PlusOneStudyProgressForm'));
 const PlusOneStudyProgressAdmin = lazy(() => import('./components/lab/plusone/PlusOneStudyProgressAdmin'));
 const NoteCheckingGate = lazy(() => import('./components/lab/note-checking/NoteCheckingGate'));
@@ -50,7 +52,7 @@ const PresentDashboard = lazy(() => import('./components/lab/aims-present').then
 const PresentControl = lazy(() => import('./components/lab/aims-present').then((m) => ({ default: m.PresentControl })));
 const PresentView = lazy(() => import('./components/lab/aims-present').then((m) => ({ default: m.PresentView })));
 
-export type ViewState = 'ranklist' | 'lab' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'note-checking' | 'scorecards' | 'score-entry' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'inspire-timetable' | 'plus-two-phy-poster' | 'improvement-score' | 'improvement-score-admin';
+export type ViewState = 'ranklist' | 'lab' | 'lab-exams' | 'exam-setup' | 'exam-results' | 'exam-take' | 'admin-online-exams' | 'admin-online-exam-detail' | 'online-exam-portal' | 'lab-course-progress' | 'lab-timetable' | 'lab-atr-list' | 'lab-fee-logger' | 'lab-cloud-sessions' | 'lab-score-analysis' | 'lab-aims-present' | 'aims-present-control' | 'aims-present-view' | 'improvement-form' | 'lab-improvement-responses' | 'lab-improvement-responses-public' | 'study-progress-form' | 'study-progress-admin' | 'compensation-form' | 'lab-compensation-responses' | 'lab-compensation-responses-public' | 'revaluation-form' | 'lab-revaluation-responses' | 'lab-revaluation-responses-public' | 'teacher-log-form' | 'teacher-log-admin' | 'sem5-progress-mathematics' | 'sem5-progress-physics' | 'class10-term1-form' | 'class10-term1-admin' | 'plusone-progress-form' | 'plusone-progress-admin' | 'plusone-october-form' | 'plusone-october-admin' | 'note-checking' | 'scorecards' | 'score-entry' | 'atd' | 'study-day-poster' | 'study-day-poster-biology' | 'study-day-poster-aims' | 'study-day-poster-cs' | 'fyug-timetable' | 'inspire-timetable' | 'plus-two-phy-poster' | 'improvement-score' | 'improvement-score-admin';
 
 // Parse /aims-present/<mode>/<id> from a pathname. Returns null if it isn't a presenter route.
 function parsePresentRoute(pathname: string): { mode: 'control' | 'view' | 'dashboard'; id: string | null } | null {
@@ -177,6 +179,10 @@ export function getPathForView(view: ViewState): string {
       return '/form/progress/plusone';
     case 'plusone-progress-admin':
       return '/admin/progress/plusone';
+    case 'plusone-october-form':
+      return '/form/progress/plusone/october';
+    case 'plusone-october-admin':
+      return '/admin/progress/plusone/october';
     case 'note-checking':
       return '/note-checking';
     case 'scorecards':
@@ -383,6 +389,12 @@ function resolveInitialView(): ViewState {
   }
   if (path === '/admin/progress/plusone' || path === '/admin/plusone' || path === '/admin/progress/plus-one') {
     return 'plusone-progress-admin';
+  }
+  if (path === '/form/progress/plusone/october') {
+    return 'plusone-october-form';
+  }
+  if (path === '/admin/progress/plusone/october') {
+    return 'plusone-october-admin';
   }
 
   // 6. Compensation Routes
@@ -613,6 +625,8 @@ function AppPages() {
     (view as string) === 'lab-improvement-responses-public' ||
     view === 'plusone-progress-form' ||
     view === 'plusone-progress-admin' ||
+    view === 'plusone-october-form' ||
+    view === 'plusone-october-admin' ||
     view === 'note-checking' ||
     view === 'scorecards' ||
     view === 'score-entry' ||
@@ -690,25 +704,24 @@ function AppPages() {
   }
 
   if (view === 'plusone-progress-form') {
-    return (
-      <PlusOneStudyProgressForm 
-        onNavigateAdmin={() => {
-          window.history.pushState({}, '', '/admin/progress/plusone');
-          setView('plusone-progress-admin');
-        }}
-      />
-    );
+    return <RiseUpForm />;
   }
 
   if (view === 'plusone-progress-admin') {
     return (
-      <PlusOneStudyProgressAdmin 
-        onBack={() => {
-          window.history.pushState({}, '', '/form/progress/plusone');
-          setView('plusone-progress-form');
-        }}
-      />
+      <NoteCheckingGate title="Plus One progress" onBack={() => navigateToView('lab')}>
+        <RiseUpAdmin onBack={() => navigateToView('lab')} onOctober={() => navigateToView('plusone-october-admin')} />
+      </NoteCheckingGate>
     );
+  }
+
+  // The plan of October 2026, with its records
+  if (view === 'plusone-october-form') {
+    return <PlusOneStudyProgressForm onNavigateAdmin={() => navigateToView('plusone-october-admin')} />;
+  }
+
+  if (view === 'plusone-october-admin') {
+    return <PlusOneStudyProgressAdmin onBack={() => navigateToView('plusone-progress-admin')} />;
   }
 
   if (view === 'class10-term1-form') {
@@ -1000,18 +1013,6 @@ function AppPages() {
 
         {(view as string) === 'improvement-form' && (
           <ImprovementForm />
-        )}
-
-        {(view as string) === 'plusone-progress-admin' && (
-          <PlusOneStudyProgressAdmin 
-            onBack={() => navigateToView('lab')} 
-          />
-        )}
-
-        {(view as string) === 'plusone-progress-form' && (
-          <PlusOneStudyProgressForm 
-            onNavigateAdmin={() => navigateToView('plusone-progress-admin')}
-          />
         )}
 
         {(view as string) === 'study-progress-form' && (
